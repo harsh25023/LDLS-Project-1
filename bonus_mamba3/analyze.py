@@ -143,7 +143,8 @@ def main():
             L.append(f"| {k} | " + " | ".join(f"{d.get(T, float('nan')):.0f}" for T in Ts) + " |")
         L.append("")
     tests = []
-    for log in ("crosscheck.log", "official_module_cpu.log", "test_step.log", "ggml_op_test.log"):
+    for log in ("crosscheck.log", "official_module_cpu.log", "real_official_module_cpu.log", "test_step.log",
+                "ggml_op_test.log"):
         p = out / log
         if p.exists():
             tests += [ln.strip() for ln in p.read_text().splitlines() if ln.startswith(("RESULT", "crosscheck"))]

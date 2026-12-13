@@ -38,15 +38,19 @@ step when the whole state fits in cache.
 | 6. One-paragraph answer with numbers | above; `report/bonus_report.pdf` §V | |
 | 7. Stretch: the kernel as a ggml operator in a small ggml graph | `kernels/ggml_op_test.cpp` (ggml from llama.cpp 2bc46ba, the commit used for the rest of Project 1) | `mul_mat -> custom ops -> mul_mat`; worst 4.6e-7 vs the float64 reference |
 
-**Checkpoints.** The authors list Mamba-3 checkpoints on Hugging Face (`state-spaces/mamba3-{siso,mimo}-{187m,
-444m,894m,1.5b}`), but their model cards ask users to authenticate "while this repository is private". We used
-seeded random weights, which the brief allows for speed and correctness (not for perplexity). We used the model
-cards' shapes (24 layers; d_model 2048 or 1024; 64 or 32 heads of 64 x 128) for the model-shaped timings.
+**Checkpoints.** The authors' Mamba-3 checkpoints are on Hugging Face (`state-spaces/mamba3-{siso,mimo}-{187m,
+444m,894m,1.5b}`). Their model cards still say "while this repository is private", but the files can be downloaded
+(`hf download state-spaces/mamba3-mimo-444m`). The brief allows random weights for speed and correctness (not for
+perplexity), so the timings and the main traces use seeded random weights. `run_bonus.sh real` also builds traces
+from layer 0 of `mamba3-mimo-444m` and `mamba3-siso-187m` and checks the kernel on those real weights. We used the
+model cards' shapes (24 layers; d_model 2048 or 1024; 64 or 32 heads of 64 x 128) for the model-shaped timings.
 
 ## How to run
 
 ```
+bash /mnt/c/Users/jain2/Documents/ldls/p1_bonus_wsl.sh   # = bonus_mamba3/wsl/run_wsl.sh: everything, in WSL2 on the laptop
 bonus_mamba3/run_bonus.sh ref   # python3 + torch (CPU build) + einops + numpy + git: refs, traces, official module check
+bonus_mamba3/run_bonus.sh real  # + huggingface_hub and network: traces from the real 444M MIMO and 187M SISO checkpoints
 bonus_mamba3/run_bonus.sh cpu   # g++ >= 11 with OpenMP (+ llama.cpp for the ggml test): build, STREAM, tests, timings, analysis
 bonus_mamba3/run_bonus.sh all   # both on one machine
 bonus_mamba3/run_bonus.sh c5 c6 # single steps (c0..c8, c6m), for shells with a time limit
@@ -113,8 +117,8 @@ states are within the 1e-4 state tolerance: SSM state up to 8.3e-6, previous-B s
   the weight values.
 - The state is fp32, as in the official decode kernel. A bf16 state would halve the bytes and double the
   arithmetic intensity, which would push MIMO closer to compute-bound and make it relatively more expensive.
-- An earlier draft of this bonus is inside `../ldls-p1-mamba-cpu.zip`, measured on a cloud Xeon with an
-  unpacked kernel and a scalar SiLU. This folder replaces it.
+- `../ldls-p1-mamba-cpu.zip` holds an alternative implementation that we did not go with; it is not part of this
+  bonus.
 
 ## Files
 

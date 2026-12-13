@@ -215,12 +215,16 @@ def save_npy(d: Path, name, t):
     np.save(d / f"{name}.npy", np.ascontiguousarray(a))
 
 
-def make_trace(c, out: Path, steps: int, seed: int):
+def make_trace(c, out: Path, steps: int, seed: int, p=None, U=None, note=None):
+    """Write a trace. p (parameters) and U (inputs, steps x d_model) default to seeded random values; real_weights.py
+    passes a checkpoint's layer and real inputs."""
     out.mkdir(parents=True, exist_ok=True)
-    p = init_params(c, seed)
+    p = init_params(c, seed) if p is None else p
     st = init_states(c)
-    g = torch.Generator().manual_seed(seed + 100)
-    U = torch.randn(steps, c["d_model"], generator=g, dtype=torch.float64).to(torch.float32).to(torch.float64)
+    if U is None:
+        g = torch.Generator().manual_seed(seed + 100)
+        U = torch.randn(steps, c["d_model"], generator=g, dtype=torch.float64)
+    U = U[:steps].to(torch.float32).to(torch.float64)
     Y = torch.empty(steps, c["d_model"], dtype=torch.float64)
     Yi = torch.empty(steps, c["d_inner"], dtype=torch.float64)          # mixer output before out_proj
     step = mamba3_step if c["kind"] == "mamba3" else mamba2_step
@@ -236,7 +240,8 @@ def make_trace(c, out: Path, steps: int, seed: int):
     for k, v in st.items():
         save_npy(out, "state_" + k, v[0])
     (out / "config.json").write_text(json.dumps({**c, "steps": steps, "seed": seed,
-                                                 "reference": "official state-spaces/mamba refs, float64"}, indent=1))
+                                                 "reference": "official state-spaces/mamba refs, float64",
+                                                 "weights": note or "seeded random"}, indent=1))
     print(f"trace {out.name}: {c['kind']} R={c.get('R', '-')} d_model={c['d_model']} H={c['nheads']} "
           f"P={c['headdim']} N={c['d_state']} steps={steps}  |y| max {Y.abs().max():.3f}")
 

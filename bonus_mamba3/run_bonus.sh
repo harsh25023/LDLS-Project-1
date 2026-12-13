@@ -3,6 +3,8 @@
 #
 #   bonus_mamba3/run_bonus.sh ref   # needs python3 + torch (CPU build is fine) + einops + numpy + git:
 #                                   #   official refs, 1000-step float64 traces, official module code on CPU
+#   bonus_mamba3/run_bonus.sh real  # python3 + torch + huggingface_hub + network: traces from REAL checkpoints
+#                                   #   (state-spaces/mamba3-mimo-444m and -siso-187m, layer 0) + official module check
 #   bonus_mamba3/run_bonus.sh cpu   # needs g++ (gcc >= 11) with OpenMP; optional llama.cpp for the ggml test:
 #                                   #   build, STREAM, correctness on the traces, ggml graph, timings, analysis
 #   bonus_mamba3/run_bonus.sh all   # both, on one machine
@@ -24,6 +26,7 @@ OUT="$HERE/results/$MACHINE"; TR="${TRACES:-$HERE/traces}"; K="$HERE/kernels/bui
 MREPO="${MAMBA_REPO:-$HERE/.mamba-official}"
 LLAMA="${LLAMA_CPP_DIR:-$REPO/third_party/llama.cpp}"
 THREADS="${THREADS:-$(seq -s, 1 "$NPROC")}"
+TMAX="$(echo "$THREADS" | tr ',' '\n' | sort -n | tail -1)"   # thread count for the correctness tests
 mkdir -p "$OUT"
 echo "== machine $MACHINE ($NPROC threads) -> $OUT"
 
@@ -43,11 +46,24 @@ if want ref; then
   $PY ref/official_module_cpu.py --repo "$MREPO" --traces "$TR" | tee "$OUT/official_module_cpu.log"
 fi
 
+if want real; then
+  echo "== R5. traces with REAL weights (public Hugging Face checkpoints, layer 0) + the official module on them"
+  : > "$OUT/real_weights.log"
+  for M in ${REAL_MODELS:-state-spaces/mamba3-mimo-444m state-spaces/mamba3-siso-187m}; do
+    n="real_$(echo "${M#*/mamba3-}" | tr -d '.-')"
+    $PY ref/real_weights.py --model "$M" --out "$TR/$n" --steps 1000 2>&1 | tee -a "$OUT/real_weights.log" \
+      || echo "!! $M: download or extraction failed (see above); continuing without it" | tee -a "$OUT/real_weights.log"
+  done
+  RW="$(cd "$TR" && ls -d real_* 2>/dev/null | paste -sd, -)"
+  [ -n "$RW" ] && $PY ref/official_module_cpu.py --repo "$MREPO" --traces "$TR" --which "$RW" | tee "$OUT/real_official_module_cpu.log"
+fi
+
 if want c0; then
   [ -f "$TR/mamba3_siso/y_ref.npy" ] || { echo "no traces in $TR: run '$0 ref' first (or copy them here)"; exit 1; }
   { echo "machine: $MACHINE"; uname -a; grep -m1 'model name' /proc/cpuinfo; nproc;
     grep -o -w 'avx2\|avx512f\|fma\|avx_vnni' /proc/cpuinfo | sort | uniq -c;
-    lscpu 2>/dev/null | grep -i 'cache\|MHz\|Thread\|Core'; free -m | head -2; g++ --version | head -1; } > "$OUT/hardware.txt"
+    lscpu 2>/dev/null | grep -i 'cache\|MHz\|Thread\|Core'; free -m | head -2; g++ --version | head -1;
+    echo "THREADS=$THREADS OMP_PLACES=${OMP_PLACES:-} OMP_PROC_BIND=${OMP_PROC_BIND:-}"; } > "$OUT/hardware.txt"
   if [ -d "$LLAMA/ggml" ] && ! ls "$LLAMA"/build/bin/libggml-cpu.* >/dev/null 2>&1; then
     echo "== C0. building ggml (CPU) in $LLAMA"
     cmake -S "$LLAMA" -B "$LLAMA/build" -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=OFF \
@@ -70,10 +86,13 @@ fi
 if want c3; then
   echo "== C3. correctness: 1000 steps vs the float64 traces (tolerance 1e-5 per step, 1e-4 final states)"
   : > "$OUT/test_step.log"
-  for t in mamba3_siso mamba3_mimo4 mamba2; do
-    OMP_NUM_THREADS="$NPROC" "$K/test_step" "$TR/$t" --csv "$OUT/errors_$t.csv" | tee -a "$OUT/test_step.log"
-    if [ -x "$K/test_step_avx2" ] && ! grep -q 'impl=avx2 ' "$OUT/test_step.log"; then
-      OMP_NUM_THREADS="$NPROC" "$K/test_step_avx2" "$TR/$t" | grep -v 'impl=scalar' | tee -a "$OUT/test_step.log"
+  for d in "$TR"/*/; do   # random-weight traces, and real-weight ones if the 'real' stage ran
+    t="$(basename "$d")"
+    [ -f "$d/config.json" ] || continue
+    echo "-- trace $t" >> "$OUT/test_step.log"
+    OMP_NUM_THREADS="$TMAX" "$K/test_step" "$TR/$t" --csv "$OUT/errors_$t.csv" | tee -a "$OUT/test_step.log"
+    if [ -x "$K/test_step_avx2" ] && ! tail -4 "$OUT/test_step.log" | grep -q 'impl=avx2 '; then   # AVX-512 host: also the laptop path
+      OMP_NUM_THREADS="$TMAX" "$K/test_step_avx2" "$TR/$t" | grep -v 'impl=scalar' | tee -a "$OUT/test_step.log"
     fi
   done
 fi
@@ -81,7 +100,9 @@ if want c4; then
   echo "== C4. stretch: the step as ggml operators in a ggml graph"
   : > "$OUT/ggml_op_test.log"
   if [ -x "$K/ggml_op_test" ]; then
-    for t in mamba3_siso mamba3_mimo4; do "$K/ggml_op_test" "$TR/$t" "$NPROC" | tee -a "$OUT/ggml_op_test.log"; done
+    for d in "$TR"/mamba3_*/ "$TR"/real_*/; do
+      [ -f "$d/config.json" ] && "$K/ggml_op_test" "$d" "$TMAX" | tee -a "$OUT/ggml_op_test.log"
+    done
   else
     echo "skipped: no ggml build (set LLAMA_CPP_DIR)" | tee "$OUT/ggml_op_test.log"
   fi
