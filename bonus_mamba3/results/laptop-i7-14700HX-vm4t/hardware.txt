@@ -1,0 +1,17 @@
+machine: laptop-i7-14700HX-vm4t
+Linux claude 6.8.0-149-generic #149~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Wed Oct 28 20:58:45 UTC  x86_64 x86_64 x86_64 GNU/Linux
+model name	: Intel(R) Core(TM) i7-14700HX
+4
+      4 avx2
+      4 avx_vnni
+      4 fma
+Model name:                              Intel(R) Core(TM) i7-14700HX
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+L1d cache:                               96 KiB (2 instances)
+L1i cache:                               64 KiB (2 instances)
+L2 cache:                                4 MiB (2 instances)
+L3 cache:                                33 MiB (1 instance)
+               total        used        free      shared  buff/cache   available
+Mem:            3975         175        2892           0         907        3575
+g++ (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0

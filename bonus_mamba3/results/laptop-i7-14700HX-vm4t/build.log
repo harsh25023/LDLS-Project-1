@@ -1,0 +1,8 @@
++ g++ -O3 -std=c++17 -Wall -Wno-unknown-pragmas -fopenmp -march=native test_step.cpp -o build/test_step
++ g++ -O3 -std=c++17 -Wall -Wno-unknown-pragmas -fopenmp -march=native bench_step.cpp -o build/bench_step
+++ uname -m
++ '[' x86_64 = x86_64 ']'
++ g++ -O3 -std=c++17 -Wall -Wno-unknown-pragmas -fopenmp -march=haswell test_step.cpp -o build/test_step_avx2
++ g++ -O3 -std=c++17 -Wall -Wno-unknown-pragmas -fopenmp -march=haswell bench_step.cpp -o build/bench_step_avx2
++ set +x
++ g++ -O3 -std=c++17 -Wall -Wno-unknown-pragmas -fopenmp -march=native ggml_op_test.cpp -I/sessions/rcw-018yuyhojoawcwyxff2wu4c9/p1b/third_party/llama.cpp/ggml/include -L/sessions/rcw-018yuyhojoawcwyxff2wu4c9/p1b/third_party/llama.cpp/build/bin -lggml -lggml-base -lggml-cpu -Wl,-rpath,/sessions/rcw-018yuyhojoawcwyxff2wu4c9/p1b/third_party/llama.cpp/build/bin -o build/ggml_op_test

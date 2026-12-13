@@ -1,0 +1,3 @@
+trace mamba3_siso: mamba3 R=1 d_model=512 H=16 P=64 N=128 steps=1000  |y| max 92.710
+trace mamba3_mimo4: mamba3 R=4 d_model=512 H=16 P=64 N=128 steps=1000  |y| max 62.508
+trace mamba2: mamba2 R=- d_model=512 H=16 P=64 N=128 steps=1000  |y| max 4.930

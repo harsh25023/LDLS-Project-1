@@ -1,5 +1,8 @@
 # CPU Inference Project - Option 1: Dense transformer baseline (Llama-3.2-1B / 3B)
 
+> **Bonus (Mamba-3 decode step on CPU, SISO and MIMO):** see [`bonus_mamba3/`](bonus_mamba3/README.md) and its
+> write-up [`bonus_mamba3/report/bonus_report.pdf`](bonus_mamba3/report/bonus_report.pdf).
+
 Everything runs through `llama.cpp` built **CPU-only**. All scripts are Python 3 (no shell needed), work on
 Linux / macOS / Windows (WSL2 recommended on Windows), and write CSV files you can plot and cite.
 

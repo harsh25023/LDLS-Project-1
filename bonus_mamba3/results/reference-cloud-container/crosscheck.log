@@ -1,0 +1,1 @@
+crosscheck SISO: our Mamba3.step port (rotary_ref + fused_ref_v2) vs official mamba3_siso_step_ref, 64 steps, float64: max rel. diff output 4.4e-16, final state 2.5e-15 -> PASS

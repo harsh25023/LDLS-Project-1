@@ -1,0 +1,5 @@
+simd,threads,gflops
+avx2,1,160.401
+avx2,2,324.09
+avx2,3,413.816
+avx2,4,615.909

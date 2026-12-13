@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Bonus: one Mamba-3 decode step on CPU (SISO and MIMO), end to end.
+#
+#   bonus_mamba3/run_bonus.sh ref   # needs python3 + torch (CPU build is fine) + einops + numpy + git:
+#                                   #   official refs, 1000-step float64 traces, official module code on CPU
+#   bonus_mamba3/run_bonus.sh cpu   # needs g++ (gcc >= 11) with OpenMP; optional llama.cpp for the ggml test:
+#                                   #   build, STREAM, correctness on the traces, ggml graph, timings, analysis
+#   bonus_mamba3/run_bonus.sh all   # both, on one machine
+#   bonus_mamba3/run_bonus.sh c3 c5 # single steps of the cpu stage (c0..c8, c6m), e.g. when a shell has a time limit
+#
+# Environment: MACHINE (results folder name, default: CPU model + thread count), THREADS (default: 1,2,..,nproc),
+#   TRACES (default bonus_mamba3/traces), MAMBA_REPO (a clone of state-spaces/mamba; cloned at e9594ce if absent),
+#   LLAMA_CPP_DIR (llama.cpp checkout; default third_party/llama.cpp; ggml is built there if needed).
+# The two stages can run on different machines: copy the traces folder from the 'ref' machine to the 'cpu' one.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/.." && pwd)"; cd "$HERE"
+STAGES="${*:-all}"
+want() { case " $STAGES " in *" $1 "*|*" all "*) return 0;; esac; [ "${1#c}" != "$1" ] && case " $STAGES " in *" cpu "*) return 0;; esac; return 1; }
+PY="${PYTHON:-python3}"
+NPROC="$(nproc 2>/dev/null || echo 4)"
+CPU="$(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | sed 's/.*: //; s/([^)]*)//g; s/ CPU//; s/Intel //; s/Core //; s/Processor//; s/@.*//; s/  */ /g; s/^ //; s/ $//; s/ /-/g')"
+MACHINE="${MACHINE:-${CPU:-cpu}-${NPROC}t}"
+OUT="$HERE/results/$MACHINE"; TR="${TRACES:-$HERE/traces}"; K="$HERE/kernels/build"
+MREPO="${MAMBA_REPO:-$HERE/.mamba-official}"
+LLAMA="${LLAMA_CPP_DIR:-$REPO/third_party/llama.cpp}"
+THREADS="${THREADS:-$(seq -s, 1 "$NPROC")}"
+mkdir -p "$OUT"
+echo "== machine $MACHINE ($NPROC threads) -> $OUT"
+
+if want ref; then
+  if [ ! -d "$MREPO/mamba_ssm" ]; then
+    git clone -q --filter=blob:none https://github.com/state-spaces/mamba.git "$MREPO"
+    git -C "$MREPO" checkout -q e9594ce1c732d97440f0332fdc43170a2294dbfa
+  fi
+  echo "== R1. official reference functions, verbatim (state-spaces/mamba $(git -C "$MREPO" rev-parse --short=10 HEAD))"
+  $PY ref/extract_official_refs.py --repo "$MREPO"
+  git -C "$REPO" diff --quiet -- bonus_mamba3/ref/official_refs.py 2>/dev/null && echo "   identical to the committed copy" || true
+  echo "== R2. our step (layer_ref.py) vs the authors' independent recurrent SISO reference"
+  $PY ref/layer_ref.py crosscheck | tee "$OUT/crosscheck.log"
+  echo "== R3. 1000-step float64 traces (d_model 512: 16 heads x 64 x 128), SISO, MIMO R=4, Mamba-2"
+  $PY ref/layer_ref.py traces --out "$TR" --steps 1000 --d-model 512 | tee "$OUT/traces.log"
+  echo "== R4. the official Mamba3.step / Mamba2.step module code itself on CPU vs the traces"
+  $PY ref/official_module_cpu.py --repo "$MREPO" --traces "$TR" | tee "$OUT/official_module_cpu.log"
+fi
+
+if want c0; then
+  [ -f "$TR/mamba3_siso/y_ref.npy" ] || { echo "no traces in $TR: run '$0 ref' first (or copy them here)"; exit 1; }
+  { echo "machine: $MACHINE"; uname -a; grep -m1 'model name' /proc/cpuinfo; nproc;
+    grep -o -w 'avx2\|avx512f\|fma\|avx_vnni' /proc/cpuinfo | sort | uniq -c;
+    lscpu 2>/dev/null | grep -i 'cache\|MHz\|Thread\|Core'; free -m | head -2; g++ --version | head -1; } > "$OUT/hardware.txt"
+  if [ -d "$LLAMA/ggml" ] && ! ls "$LLAMA"/build/bin/libggml-cpu.* >/dev/null 2>&1; then
+    echo "== C0. building ggml (CPU) in $LLAMA"
+    cmake -S "$LLAMA" -B "$LLAMA/build" -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=OFF \
+      -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF > "$OUT/ggml_build.log" 2>&1
+    cmake --build "$LLAMA/build" -j "$NPROC" --target ggml ggml-base ggml-cpu >> "$OUT/ggml_build.log" 2>&1
+  fi
+fi
+if want c1; then
+  echo "== C1. build kernels"
+  kernels/build.sh "$LLAMA" > "$OUT/build.log" 2>&1 || { cat "$OUT/build.log"; exit 1; }
+fi
+if want c2; then
+  echo "== C2. STREAM (same source and size as Project 1: 40M doubles, 20 passes)"
+  gcc -O3 -march=native -fopenmp -DSTREAM_ARRAY_SIZE=40000000 -DNTIMES=20 "$REPO/data/stream/stream.c" -o "$K/stream" 2>/dev/null
+  : > "$OUT/stream.log"
+  for t in ${THREADS//,/ }; do
+    echo "threads=$t $(OMP_NUM_THREADS=$t OMP_PROC_BIND=close "$K/stream" | grep -E '^(Copy|Triad):' | tr -s ' ' | tr '\n' ' ')" | tee -a "$OUT/stream.log"
+  done
+fi
+if want c3; then
+  echo "== C3. correctness: 1000 steps vs the float64 traces (tolerance 1e-5 per step, 1e-4 final states)"
+  : > "$OUT/test_step.log"
+  for t in mamba3_siso mamba3_mimo4 mamba2; do
+    OMP_NUM_THREADS="$NPROC" "$K/test_step" "$TR/$t" --csv "$OUT/errors_$t.csv" | tee -a "$OUT/test_step.log"
+    if [ -x "$K/test_step_avx2" ] && ! grep -q 'impl=avx2 ' "$OUT/test_step.log"; then
+      OMP_NUM_THREADS="$NPROC" "$K/test_step_avx2" "$TR/$t" | grep -v 'impl=scalar' | tee -a "$OUT/test_step.log"
+    fi
+  done
+fi
+if want c4; then
+  echo "== C4. stretch: the step as ggml operators in a ggml graph"
+  : > "$OUT/ggml_op_test.log"
+  if [ -x "$K/ggml_op_test" ]; then
+    for t in mamba3_siso mamba3_mimo4; do "$K/ggml_op_test" "$TR/$t" "$NPROC" | tee -a "$OUT/ggml_op_test.log"; done
+  else
+    echo "skipped: no ggml build (set LLAMA_CPP_DIR)" | tee "$OUT/ggml_op_test.log"
+  fi
+fi
+if want c5; then
+  echo "== C5. time per step + arithmetic intensity, equal state size (64 heads x 64 x 128 = 2 MiB fp32 per layer)"
+  echo "   state update only, one layer (state cache-resident); FMA-peak clock check before and after"
+  "$K/bench_step" --threads "$THREADS" --reps 5 --modes core-cache --csv "$OUT/bench_cache.csv" | tee "$OUT/bench_cache.log"
+fi
+if want c6; then
+  echo "== C6. state update cycling through enough layers that their states are 4x the LLC (DRAM-resident, as in decode),"
+  echo "   with ablations: no software prefetch (pf0) and MIMO without operand packing"
+  "$K/bench_step" --threads "$THREADS" --reps 5 --modes core-dram --extra m2:pf0,siso:pf0,mimo4:pf0,mimo4:unpacked \
+    --csv "$OUT/bench_dram.csv" | tee "$OUT/bench_dram.log"
+fi
+if want c6m; then
+  echo "== C6m. the two public Mamba-3 MIMO shapes, cycling exactly their 24 layers (model cards on Hugging Face):"
+  echo "   mamba3-mimo-1.5b: d_model 2048, 64 heads -> 24 x 2 MiB = 48 MiB of state;"
+  echo "   mamba3-mimo-444m: d_model 1024, 32 heads -> 24 x 1 MiB = 24 MiB of state"
+  "$K/bench_step" --threads "$THREADS" --reps 5 --modes core-dram --layers 24 --d-model 2048 \
+    --csv "$OUT/bench_model1p5b.csv" | tee "$OUT/bench_model1p5b.log"
+  "$K/bench_step" --threads "$THREADS" --reps 5 --modes core-dram --layers 24 --d-model 1024 \
+    --csv "$OUT/bench_model444m.csv" | tee "$OUT/bench_model444m.log"
+fi
+if want c7; then
+  echo "== C7. full layer step (in_proj and out_proj GEMVs in bf16, preprocessing, RoPE, update, gate)"
+  "$K/bench_step" --threads "$THREADS" --reps 5 --modes layer --csv "$OUT/bench_layer.csv" | tee "$OUT/bench_layer.log"
+fi
+if want c8; then
+  echo "== C8. analysis"
+  $PY analyze.py "$OUT"
+fi

@@ -1,0 +1,6 @@
+traces/
+kernels/build/
+.mamba-official/
+report/*.aux
+report/*.log
+report/*.out
