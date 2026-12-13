@@ -7,8 +7,10 @@ and 187M SISO checkpoints. It is timed against the Mamba-2 step at the same stat
 The write-up is `report/bonus_report.pdf` (2 pages); `report/bonus_slides.pptx` is a 5-slide addendum on the
 Project 1 talk template.
 
-**Answer.** MIMO's extra compute comes at little cost when the decode state streams from memory, which is the
-normal case in decoding. It slows the state update 2-3x only when the whole state fits in cache. Per generated token
+**Answer.** MIMO's extra compute comes at little cost in decoding: the slowdown of the state update shrinks as more
+of the state has to come from DRAM. At 8 threads MIMO takes 2.77x the SISO time for one layer's 2 MiB state hot in
+cache, 2.03x for 24 MiB (the 444M shape, inside L3), 1.23x for 48 MiB (the 1.5B shape) and 1.05x for 132 MiB (66
+layers), the usual case when decoding a deep model; the order is the same at 1, 2 and 4 threads. Per generated token
 it costs 3-6 %, about what its extra weights cost to read. Numbers from WSL2, one thread per performance core, 15
 repetitions of at least 0.5 s each:
 

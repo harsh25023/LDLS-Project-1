@@ -23,10 +23,11 @@ to C++ with scalar and AVX2 paths. We check it over 1{,}000 steps against the of
 and with layer 0 of the public 444M MIMO and 187M SISO checkpoints (worst per-step error $1.0\times10^{-6}$ for AVX2 and
 $2.8\times10^{-6}$ for scalar; stated tolerance $10^{-5}$). We then time it against Mamba-2 at the same state size (64
 heads $\times$ 64 $\times$ 128, 2\,MiB fp32 per layer) on a Core i7-14700HX in WSL2. MIMO does 3.6$\times$ the
-state-update FLOPs, but at 2.7\,FLOP/byte it is far below the ridge point (6.7 on 1 core, 30 on 8). With the states
-streaming from DRAM, as in decoding, the MIMO update costs $\times$1.05 at 8 threads; a whole token of the public 444M and
-1.5B shapes costs $\times$1.03--1.06, about what MIMO's extra weights cost to read. The update costs 2--3$\times$ only when
-the whole state fits in cache.
+state-update FLOPs, but at 2.7\,FLOP/byte it is far below the ridge point (6.7 on 1 core, 30 on 8). The update's
+slowdown shrinks as more of the state has to come from DRAM: at 8 threads MIMO takes 2.8$\times$ the SISO time with
+2\,MiB of state, 2.0$\times$ with 24\,MiB, 1.2$\times$ with 48\,MiB and 1.05$\times$ with 132\,MiB, as in decoding a deep
+model. A whole token of the public 444M and 1.5B shapes costs $\times$1.03--1.06, about what MIMO's extra weights cost to
+read.
 \end{abstract}
 
 \begin{table*}[t]
@@ -128,8 +129,8 @@ head, bf16 weights as released).
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{fig_mimo_ratio.png}
-\caption{MIMO-4 time over SISO time vs.\ threads, WSL2 (median of 15 per-repetition ratios; bars: min--max). Near 1 when
-the state comes from DRAM and for whole tokens; 2--3 when the state is cache-resident.}\label{fig:ratio}
+\caption{MIMO-4 time over SISO time vs.\ threads, WSL2 (median of 15 per-repetition ratios; bars: min--max). The ratio falls
+toward 1 as more of the state comes from DRAM; whole tokens stay at 1.03--1.06.}\label{fig:ratio}
 \end{figure}
 
 With the states in DRAM all three steps are memory-bound, moving 42--44\,GB/s at 8 threads. MIMO-4 needs only 11\,$\mu$s of FMA time, a tenth of its 109\,$\mu$s, so
@@ -147,15 +148,14 @@ reference to $7.8\times10^{-7}$ and takes 36/81\,$\mu$s per step (SISO/MIMO, $d_
 for the direct step.
 
 \section{Answer}
-\textbf{On this CPU, MIMO's extra compute comes at little cost in real decoding; it slows the state update only when
-the state is cache-resident.} At equal state size, rank-4 MIMO does 3.6$\times$ the state-update FLOPs of SISO, yet its
-arithmetic intensity (2.74\,FLOP/byte) stays well below the laptop's ridge point (6.7 on 1 core, 30 on 8). When every
-layer's state streams from DRAM, a MIMO update takes 109\,$\mu$s per layer against 104 for SISO and
-101 for Mamba-2 at 8 threads ($\times$1.05), and 164 against 140\,$\mu$s on one core ($\times$1.18). A whole token of the
-public 444M shape takes 23.4\,ms against 22.1\,ms for SISO and 22.2\,ms for Mamba-2 ($\times$1.05--1.06), and of the 1.5B
-shape 78.5 against 75.3\,ms ($\times$1.03--1.06): about what MIMO's 3--5\,\% of extra weights cost to read. Only when the
-whole state fits in cache does the update become compute-bound: MIMO then costs $\times$2.0--2.2 for the 444M shape
-(24\,MiB, inside the 33\,MiB L3) and $\times$2.5--2.8 for one hot layer.
+\textbf{On this CPU, MIMO's extra compute comes at little cost in real decoding: the slowdown of the state update
+shrinks as more of the state has to come from DRAM.} At equal state size, rank-4 MIMO does 3.6$\times$ the state-update
+FLOPs of SISO, yet its arithmetic intensity (2.74\,FLOP/byte) stays well below the laptop's ridge point (6.7 on 1 core,
+30 on 8). At 8 threads MIMO-4 takes 2.77$\times$ the SISO time for one layer's state hot in cache (2\,MiB), 2.03$\times$
+for the 444M shape (24\,MiB, inside the 33\,MiB L3), 1.23$\times$ for the 1.5B shape (48\,MiB) and 1.05$\times$ when every
+layer's state streams from DRAM (132\,MiB; 109 against 104\,$\mu$s). The order is the same at 1, 2 and 4 threads. A whole token of the public 444M shape takes 23.4\,ms against
+22.1\,ms for SISO and 22.2\,ms for Mamba-2 ($\times$1.05--1.06), and of the 1.5B shape 78.5 against 75.3\,ms
+($\times$1.03--1.06): about what MIMO's 3--5\,\% of extra weights cost to read.
 
 \textbf{Limitations.} Cache-resident steps last 7--40\,$\mu$s, so their 8-thread WSL2 ranges stay wide; a 4-vCPU VM run
 gives the same medians. Speed used random weights; the state is fp32 as in the official kernel (bf16 would double the
