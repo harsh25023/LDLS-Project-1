@@ -63,11 +63,11 @@ def main():
     assert p["in_proj"].shape == (c["d_in_proj"], d_model), (p["in_proj"].shape, c["d_in_proj"])
     assert p["B_bias"].shape == (c["nheads"], c["R"], c["d_state"]), p["B_bias"].shape
     # inputs: embedding rows of seeded random tokens through the block's RMSNorm (eps 1e-5, as in the model)
-    emb = sd["backbone.embedding.weight"].to(torch.float64)
+    emb = sd["backbone.embedding.weight"]
     nw = sd[f"backbone.layers.{a.layer}.norm.weight"].to(torch.float64)
     g = torch.Generator().manual_seed(a.seed + 7)
     tok = torch.randint(0, emb.shape[0], (a.steps,), generator=g)
-    x = emb[tok]
+    x = emb[tok].to(torch.float64)          # only the rows used (the full table in float64 would be ~1 GB)
     U = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 1e-5) * nw
     if a.layer != 0:
         print("note: inputs are layer-0 style (embedding + this block's norm), not the true layer-%d inputs" % a.layer)
