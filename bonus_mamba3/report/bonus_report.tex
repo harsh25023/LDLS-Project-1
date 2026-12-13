@@ -13,7 +13,8 @@
 \begin{document}
 \title{Bonus: A Mamba-3 Decode Step on a Laptop CPU}
 \author{\IEEEauthorblockN{Harsh Sharma, Apoorva Chaudhary, Vedika Jain}
-\IEEEauthorblockA{IIIT Delhi --- Large Deep Learning Systems, CPU Inference Project (Option 1), bonus}}
+\IEEEauthorblockA{IIIT Delhi --- Large Deep Learning Systems, CPU Inference Project (Option 1), bonus\\
+Code, raw results and instructions: \url{https://github.com/harsh25023/LDLS-Project-1/tree/main/bonus_mamba3}}}
 \maketitle
 
 \begin{abstract}
@@ -158,6 +159,6 @@ whole state fits in cache does the update become compute-bound: MIMO then costs 
 
 \textbf{Limitations.} Cache-resident steps last 7--40\,$\mu$s, so their 8-thread WSL2 ranges stay wide; a 4-vCPU VM run
 gives the same medians. Speed used random weights; the state is fp32 as in the official kernel (bf16 would double the
-arithmetic intensity). Code and raw data: \url{https://github.com/harsh25023/LDLS-Project-1/tree/main/bonus_mamba3}.
+arithmetic intensity).
 
 \end{document}
