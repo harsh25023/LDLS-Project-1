@@ -17,6 +17,8 @@
 //                   pf<K>    : software prefetch of the state row K rows ahead (base: 8; pf0 = none)
 //              [--no-peak 1]  (skip the register-only FMA peak measurement)
 //              [--layers N]   core-dram cycles exactly N layers (a real model's depth); rows are labelled core-<N>L
+//              mode token: one whole token of a language model (N layers of mixer + gated MLP, tied head; bf16 weights):
+//                          --modes token --d-model 1024 --layers 24 --d-inter 1792 [--vocab 128256]; rows token-d<D>
 // All cases of one mode are timed round-robin within each repetition (see Case).
 #include "ssm.h"
 
@@ -31,6 +33,7 @@ struct Args {
     double llc_mib = 0, min_time = 0.25;
     bool no_peak = false;
     int layers = 0;   // core-dram: cycle exactly this many layers (a real model's depth) instead of 4x the LLC
+    int d_inter = 0, vocab = 128256;   // token mode: MLP width (0: 1.75 x d_model rounded to 16) and vocabulary
     std::string csv = "bench_step.csv";
 };
 
@@ -63,12 +66,69 @@ static void fill(std::vector<float> & v, float lo, float hi) {
     std::uniform_real_distribution<float> d(lo, hi);
     for (auto & x : v) x = d(rng);
 }
+static uint64_t g_xs = 0x9E3779B97F4A7C15ull;
+static inline float fast_uniform(float lo, float hi) {   // xorshift64*: weight values only need to be "random"
+    g_xs ^= g_xs >> 12; g_xs ^= g_xs << 25; g_xs ^= g_xs >> 27;
+    const uint32_t r = (uint32_t) ((g_xs * 0x2545F4914F6CDD1Dull) >> 40);   // 24 bits
+    return lo + (hi - lo) * (float) r * (1.0f / 16777216.0f);
+}
 static void fill_mat(Mat & m, int rows, int cols, bool bf16) {
     m.rows = rows;
     m.cols = cols;
-    m.f32.resize((size_t) rows * cols);
-    fill(m.f32, -0.02f, 0.02f);
-    if (bf16) { m.make_bf16(); m.f32.clear(); m.f32.shrink_to_fit(); }
+    const size_t n = (size_t) rows * cols;
+    if (bf16) {
+        m.bf16.resize(n);
+        for (size_t i = 0; i < n; i++) m.bf16[i] = f32_to_bf16(fast_uniform(-0.02f, 0.02f));
+    } else {
+        m.f32.resize(n);
+        for (size_t i = 0; i < n; i++) m.f32[i] = fast_uniform(-0.02f, 0.02f);
+    }
+}
+
+// ---------------------------------------------------------------- whole-model token (mode "token")
+// The rest of a Mamba-3 / Mamba-2 language model around the mixers, as in mamba_ssm's MambaLMHeadModel with a
+// gated MLP after every mixer (d_intermediate > 0) and a tied output head: per layer  h += mixer(norm(h));
+// h += fc2(fc1(norm(h))[:I] * silu(fc1(norm(h))[I:]))  then  logits = W_emb norm(h).  bf16 weights, shared by all
+// configs of one run (only the mixer differs between Mamba-2, SISO and MIMO).
+struct Dense {
+    int d_model = 0, d_inter = 0, vocab = 0, layers = 0;
+    std::vector<Mat> fc1, fc2;
+    Mat head;
+    std::vector<float> nw;
+};
+static Dense g_dense;
+static void build_dense(int d_model, int d_inter, int vocab, int layers) {
+    g_dense = Dense();
+    g_dense.d_model = d_model; g_dense.d_inter = d_inter; g_dense.vocab = vocab; g_dense.layers = layers;
+    g_dense.fc1.resize(layers);
+    g_dense.fc2.resize(layers);
+    for (int l = 0; l < layers; l++) {
+        fill_mat(g_dense.fc1[l], 2 * d_inter, d_model, true);
+        fill_mat(g_dense.fc2[l], d_model, d_inter, true);
+    }
+    fill_mat(g_dense.head, vocab, d_model, true);
+    g_dense.nw.assign(d_model, 1.0f);
+}
+static void rmsnorm(const float * x, const float * w, float * y, int n) {
+    double ss = 0;
+    for (int i = 0; i < n; i++) ss += (double) x[i] * x[i];
+    const float r = 1.0f / std::sqrt((float) (ss / n) + 1e-5f);
+    for (int i = 0; i < n; i++) y[i] = x[i] * r * w[i];
+}
+template <typename V>
+static void mlp_step(int l, const float * x, float * out, float * g) {
+    const int I = g_dense.d_inter;
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+    {
+        gemv<V>(g_dense.fc1[l], true, x, g);
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+        for (int i = 0; i < I; i++) g[i] = g[i] * silu_f(g[I + i]);
+        gemv<V>(g_dense.fc2[l], true, g, out);
+    }
 }
 
 // ---------------------------------------------------------------- analytical counts (per layer, per step)
@@ -158,8 +218,10 @@ static void build_case(Case & k, const std::string & mode, const Args & a) {
     k.L = 1;
     if (mode == "core-dram") k.L = a.layers > 0 ? a.layers : std::max(16, (int) std::ceil(4.0 * a.llc_mib / state_mib));
     if (mode == "layer") k.L = std::max(3, (int) std::ceil(2.0 * a.llc_mib / (layer_w_mib + state_mib)));
-    const int L = k.L;
-    if (k.m2) k.w2.resize(mode == "layer" ? L : 1); else k.w3.resize(mode == "layer" ? L : 1);
+    const bool token = mode == "token";
+    const int L = token ? g_dense.layers : k.L;   // token: one call = one token through all the model's layers
+    const bool own_w = mode == "layer" || token;
+    if (k.m2) k.w2.resize(own_w ? L : 1); else k.w3.resize(own_w ? L : 1);
     if (k.m2) k.s2.resize(L); else k.s3.resize(L);
     for (int l = 0; l < L; l++) {
         if (k.m2) { m2_alloc(k.c2, k.s2[l], k.k2); fill(k.s2[l].ssm, -1, 1); }
@@ -168,7 +230,7 @@ static void build_case(Case & k, const std::string & mode, const Args & a) {
     for (size_t l = 0; l < (k.m2 ? k.w2.size() : k.w3.size()); l++) {
         if (k.m2) {
             auto & w = k.w2[l];
-            if (mode == "layer") { fill_mat(w.in_proj, k.c2.d_in_proj, a.d_model, a.bf16); fill_mat(w.out_proj, a.d_model, k.c2.d_inner, a.bf16); }
+            if (own_w) { fill_mat(w.in_proj, k.c2.d_in_proj, a.d_model, a.bf16); fill_mat(w.out_proj, a.d_model, k.c2.d_inner, a.bf16); }
             w.conv_w.resize((size_t) k.c2.conv_dim * k.c2.d_conv); fill(w.conv_w, -0.3f, 0.3f);
             w.conv_b.assign(k.c2.conv_dim, 0.0f);
             w.dt_bias.assign(H, -4.0f);
@@ -177,7 +239,7 @@ static void build_case(Case & k, const std::string & mode, const Args & a) {
             w.norm_w.assign(k.c2.d_inner, 1.0f);
         } else {
             auto & w = k.w3[l];
-            if (mode == "layer") { fill_mat(w.in_proj, k.c3.d_in_proj, a.d_model, a.bf16); fill_mat(w.out_proj, a.d_model, k.c3.d_inner, a.bf16); }
+            if (own_w) { fill_mat(w.in_proj, k.c3.d_in_proj, a.d_model, a.bf16); fill_mat(w.out_proj, a.d_model, k.c3.d_inner, a.bf16); }
             w.dt_bias.assign(H, -4.0f);
             w.B_bias.assign((size_t) H * R * N, 1.0f);
             w.C_bias.assign((size_t) H * R * N, 1.0f);
@@ -201,6 +263,11 @@ static void build_case(Case & k, const std::string & mode, const Args & a) {
     k.fl = flops_core(k.cfg, H, P, N, R);
     k.by = bytes_core(k.cfg, H, P, N, R);
     if (mode == "layer") { k.fl += 2.0 * (win + wout); k.by += (win + wout) * (a.bf16 ? 2 : 4); }
+    if (token) {   // whole model: L x (mixer + MLP) + head, bf16 weights + fp32 states
+        const double dense = (double) L * 3.0 * g_dense.d_inter * a.d_model + (double) g_dense.vocab * a.d_model;
+        k.fl = L * (k.fl + 2.0 * (win + wout)) + 2.0 * dense;
+        k.by = L * (k.by + (win + wout) * 2.0) + 2.0 * dense;
+    }
 }
 
 static void set_variant(const std::string & v) {   // base = packed MIMO operands + prefetch 8 rows ahead
@@ -226,6 +293,8 @@ int main(int argc, char ** argv) {
         else if (k == "--min-time") a.min_time = std::stod(v);
         else if (k == "--no-peak") a.no_peak = v == "1";
         else if (k == "--layers") a.layers = std::stoi(v);
+        else if (k == "--d-inter") a.d_inter = std::stoi(v);
+        else if (k == "--vocab") a.vocab = std::stoi(v);
         else { std::fprintf(stderr, "unknown arg %s\n", k.c_str()); return 2; }
     }
     if (a.threads.empty()) for (int t = 1; t <= num_threads(); t++) a.threads.push_back(t);
@@ -245,8 +314,17 @@ int main(int argc, char ** argv) {
         fp << "simd,threads,gflops\n";
         for (int T : a.threads) fp << NativeV::name << "," << T << "," << fma_peak_gflops<NativeV>(T, 0.3) << "\n";
     }
-    for (const std::string mode : {"core-cache", "core-dram", "layer"}) {
+    std::vector<float> th, txn, to, tg, tlog;   // token-mode buffers
+    for (const std::string mode : {"core-cache", "core-dram", "layer", "token"}) {
         if (!a.modes.count(mode)) continue;
+        if (mode == "token") {
+            const int I = a.d_inter > 0 ? a.d_inter : ((int) (1.75 * a.d_model) + 15) / 16 * 16;
+            build_dense(a.d_model, I, a.vocab, a.layers > 0 ? a.layers : 24);
+            th.assign(a.d_model, 0.0f); txn.assign(a.d_model, 0.0f); to.assign(a.d_model, 0.0f);
+            tg.assign(2 * (size_t) I, 0.0f); tlog.assign(a.vocab, 0.0f);
+            std::printf("# token: d_model %d, %d layers, d_inter %d, vocab %d (bf16, tied head)\n", a.d_model,
+                        g_dense.layers, I, a.vocab);
+        }
         std::vector<Case> cases(spec.size());
         for (size_t i = 0; i < spec.size(); i++) { cases[i].cfg = spec[i].first; cases[i].variant = spec[i].second; build_case(cases[i], mode, a); }
         for (int T : a.threads) {
@@ -256,6 +334,24 @@ int main(int argc, char ** argv) {
                     Case & k = cases[(ii + rep) % cases.size()];   // rotate the order every repetition
                     set_variant(k.variant);
                     auto step = [&](int l) {
+                        if (mode == "token") {   // one whole token through the model
+                            th = u;
+                            for (int ly = 0; ly < g_dense.layers; ly++) {
+                                rmsnorm(th.data(), g_dense.nw.data(), txn.data(), a.d_model);
+                                if (k.m2) m2_layer_step<NativeV>(k.c2, k.w2[ly], k.s2[ly], k.k2, txn.data(), to.data(), a.bf16);
+                                else m3_layer_step<NativeV>(k.c3, k.w3[ly], k.s3[ly], k.k3, txn.data(), to.data(), a.bf16);
+                                for (int i = 0; i < a.d_model; i++) th[i] += to[i];
+                                rmsnorm(th.data(), g_dense.nw.data(), txn.data(), a.d_model);
+                                mlp_step<NativeV>(ly, txn.data(), to.data(), tg.data());
+                                for (int i = 0; i < a.d_model; i++) th[i] += to[i];
+                            }
+                            rmsnorm(th.data(), g_dense.nw.data(), txn.data(), a.d_model);
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+                            gemv<NativeV>(g_dense.head, true, txn.data(), tlog.data());
+                            return;
+                        }
                         if (mode == "layer") {
                             if (k.m2) m2_layer_step<NativeV>(k.c2, k.w2[l], k.s2[l], k.k2, u.data(), out.data(), a.bf16);
                             else m3_layer_step<NativeV>(k.c3, k.w3[l], k.s3[l], k.k3, u.data(), out.data(), a.bf16);
@@ -273,15 +369,18 @@ int main(int argc, char ** argv) {
                         el = now_s() - t0;
                     }
                     const double ns = el / n * 1e9;
-                    const std::string label = (mode == "core-dram" && a.layers > 0) ? "core-" + std::to_string(a.layers) + "L" : mode;
-                    rows.push_back({k.cfg, k.variant, label, k.R, T, rep, k.L, ns, k.fl, k.by});
+                    const std::string label = (mode == "core-dram" && a.layers > 0) ? "core-" + std::to_string(a.layers) + "L"
+                                              : mode == "token" ? "token-d" + std::to_string(a.d_model) : mode;
+                    rows.push_back({k.cfg, k.variant, label, k.R, T, rep, mode == "token" ? g_dense.layers : k.L, ns, k.fl, k.by});
                     std::printf("%-6s %-9s %-10s %3d %3d %6d %10.2f %8.2f %8.2f %7.2f\n", k.cfg.c_str(), k.variant.c_str(),
-                                label.c_str(), T, rep, k.L, ns / 1e3, k.fl / ns, k.by / ns, k.fl / k.by);
+                                label.c_str(), T, rep, mode == "token" ? g_dense.layers : k.L, ns / 1e3, k.fl / ns, k.by / ns,
+                                k.fl / k.by);
                     std::fflush(stdout);
                 }
             }
         }
         set_variant("base");
+        if (mode == "token") g_dense = Dense();   // free the dense weights
     }
     if (!a.no_peak) {   // compute roof for the roofline plot
         std::ofstream fp(a.csv.substr(0, a.csv.rfind('.')) + "_fma_peak_after.csv");

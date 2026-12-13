@@ -8,9 +8,10 @@
 #   bonus_mamba3/run_bonus.sh cpu   # needs g++ (gcc >= 11) with OpenMP; optional llama.cpp for the ggml test:
 #                                   #   build, STREAM, correctness on the traces, ggml graph, timings, analysis
 #   bonus_mamba3/run_bonus.sh all   # both, on one machine
-#   bonus_mamba3/run_bonus.sh c3 c5 # single steps of the cpu stage (c0..c8, c6m), e.g. when a shell has a time limit
+#   bonus_mamba3/run_bonus.sh c3 c5 # single steps of the cpu stage (c0..c9, c6m, c6t), e.g. when a shell has a time limit
 #
 # Environment: MACHINE (results folder name, default: CPU model + thread count), THREADS (default: 1,2,..,nproc),
+#   REPS (timing repetitions, default 5), MIN_TIME (seconds per timing, default 0.25),
 #   TRACES (default bonus_mamba3/traces), MAMBA_REPO (a clone of state-spaces/mamba; cloned at e9594ce if absent),
 #   LLAMA_CPP_DIR (llama.cpp checkout; default third_party/llama.cpp; ggml is built there if needed).
 # The two stages can run on different machines: copy the traces folder from the 'ref' machine to the 'cpu' one.
@@ -27,6 +28,7 @@ MREPO="${MAMBA_REPO:-$HERE/.mamba-official}"
 LLAMA="${LLAMA_CPP_DIR:-$REPO/third_party/llama.cpp}"
 THREADS="${THREADS:-$(seq -s, 1 "$NPROC")}"
 TMAX="$(echo "$THREADS" | tr ',' '\n' | sort -n | tail -1)"   # thread count for the correctness tests
+REPS="${REPS:-5}"; MIN_TIME="${MIN_TIME:-0.25}"                    # repetitions and seconds per timing
 mkdir -p "$OUT"
 echo "== machine $MACHINE ($NPROC threads) -> $OUT"
 
@@ -110,26 +112,43 @@ fi
 if want c5; then
   echo "== C5. time per step + arithmetic intensity, equal state size (64 heads x 64 x 128 = 2 MiB fp32 per layer)"
   echo "   state update only, one layer (state cache-resident); FMA-peak clock check before and after"
-  "$K/bench_step" --threads "$THREADS" --reps 5 --modes core-cache --csv "$OUT/bench_cache.csv" | tee "$OUT/bench_cache.log"
+  "$K/bench_step" --threads "$THREADS" --reps "$REPS" --min-time "$MIN_TIME" --modes core-cache --csv "$OUT/bench_cache.csv" | tee "$OUT/bench_cache.log"
 fi
 if want c6; then
   echo "== C6. state update cycling through enough layers that their states are 4x the LLC (DRAM-resident, as in decode),"
   echo "   with ablations: no software prefetch (pf0) and MIMO without operand packing"
-  "$K/bench_step" --threads "$THREADS" --reps 5 --modes core-dram --extra m2:pf0,siso:pf0,mimo4:pf0,mimo4:unpacked \
+  "$K/bench_step" --threads "$THREADS" --reps "$REPS" --min-time "$MIN_TIME" --modes core-dram --extra m2:pf0,siso:pf0,mimo4:pf0,mimo4:unpacked \
     --csv "$OUT/bench_dram.csv" | tee "$OUT/bench_dram.log"
 fi
 if want c6m; then
   echo "== C6m. the two public Mamba-3 MIMO shapes, cycling exactly their 24 layers (model cards on Hugging Face):"
   echo "   mamba3-mimo-1.5b: d_model 2048, 64 heads -> 24 x 2 MiB = 48 MiB of state;"
   echo "   mamba3-mimo-444m: d_model 1024, 32 heads -> 24 x 1 MiB = 24 MiB of state"
-  "$K/bench_step" --threads "$THREADS" --reps 5 --modes core-dram --layers 24 --d-model 2048 \
+  "$K/bench_step" --threads "$THREADS" --reps "$REPS" --min-time "$MIN_TIME" --modes core-dram --layers 24 --d-model 2048 \
     --csv "$OUT/bench_model1p5b.csv" | tee "$OUT/bench_model1p5b.log"
-  "$K/bench_step" --threads "$THREADS" --reps 5 --modes core-dram --layers 24 --d-model 1024 \
+  "$K/bench_step" --threads "$THREADS" --reps "$REPS" --min-time "$MIN_TIME" --modes core-dram --layers 24 --d-model 1024 \
     --csv "$OUT/bench_model444m.csv" | tee "$OUT/bench_model444m.log"
+fi
+if want c6t; then
+  echo "== C6t. one whole token of the public model shapes (24 x (mixer + gated MLP) + tied head, bf16 weights):"
+  echo "   444M shape (d_model 1024, MLP 1792): Mamba-2, SISO, MIMO-4; 1.5B shape (d_model 2048, MLP 3824): SISO, MIMO-4"
+  "$K/bench_step" --threads "$THREADS" --reps "$REPS" --min-time "$MIN_TIME" --modes token --d-model 1024 --layers 24 \
+    --d-inter 1792 --configs m2,siso,mimo4 --no-peak 1 --csv "$OUT/bench_token444m.csv" | tee "$OUT/bench_token444m.log"
+  "$K/bench_step" --threads "$THREADS" --reps "$REPS" --min-time "$MIN_TIME" --modes token --d-model 2048 --layers 24 \
+    --d-inter 3824 --configs siso,mimo4 --no-peak 1 --csv "$OUT/bench_token1p5b.csv" | tee "$OUT/bench_token1p5b.log"
 fi
 if want c7; then
   echo "== C7. full layer step (in_proj and out_proj GEMVs in bf16, preprocessing, RoPE, update, gate)"
-  "$K/bench_step" --threads "$THREADS" --reps 5 --modes layer --csv "$OUT/bench_layer.csv" | tee "$OUT/bench_layer.log"
+  "$K/bench_step" --threads "$THREADS" --reps "$REPS" --min-time "$MIN_TIME" --modes layer --csv "$OUT/bench_layer.csv" | tee "$OUT/bench_layer.log"
+fi
+if want c9; then
+  echo "== C9. is our Mamba-2 step a fair baseline? vs llama.cpp's own Mamba-2 operator (ggml SSM_SCAN), same state size"
+  if [ -x "$K/ggml_ssm_scan_cmp" ]; then
+    "$K/ggml_ssm_scan_cmp" --threads "$THREADS" --reps "$REPS" --min-time "$MIN_TIME" --csv "$OUT/ggml_ssm_scan_cmp.csv" \
+      | tee "$OUT/ggml_ssm_scan_cmp.log"
+  else
+    echo "skipped: no ggml build" | tee "$OUT/ggml_ssm_scan_cmp.log"
+  fi
 fi
 if want c8; then
   echo "== C8. analysis"

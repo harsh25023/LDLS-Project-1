@@ -6,7 +6,8 @@
 #
 #     bash /mnt/c/Users/jain2/Documents/ldls/p1_bonus_wsl.sh
 #
-# Takes about 20-30 minutes (two checkpoint downloads, 1.3 GB in total; a ggml build; about 10 minutes of timings).
+# Takes about 40 minutes (checkpoint downloads, 1.3 GB, only the first time; a ggml build; about 25 minutes of timings,
+# 15 repetitions of 0.5 s each; keep the laptop plugged in and otherwise idle). Peak memory about 4.5 GB.
 # Results go to ldls\p1_bonus_wsl_results.tgz and ldls\p1_bonus_wsl_summary.md. Running it again reuses what is done.
 set -euo pipefail
 LDLS="${LDLS:-/mnt/c/Users/jain2/Documents/ldls}"
@@ -26,7 +27,11 @@ echo "ok: $(gcc --version | head -1), $(python3 --version), $(nproc) CPUs, $(fre
 
 say "2/6 repository in $W/repo"
 mkdir -p "$W"
-if [ -d "$W/repo/.git" ]; then git -C "$W/repo" pull -q --ff-only; else git clone -q --depth 1 "$REPO" "$W/repo"; fi
+if [ -d "$W/repo/.git" ]; then   # results of an earlier run are in the repository now: take its version
+  git -C "$W/repo" fetch -q --depth 1 origin main && git -C "$W/repo" reset -q --hard FETCH_HEAD
+else
+  git clone -q --depth 1 "$REPO" "$W/repo"
+fi
 cd "$W/repo"
 echo "commit $(git log --oneline -1)"
 if [ -z "${P1B_REEXEC:-}" ] && ! cmp -s "${BASH_SOURCE[0]}" bonus_mamba3/wsl/run_wsl.sh; then
@@ -64,10 +69,10 @@ if [ "${#PL[@]}" -lt 2 ]; then
 fi
 PL=("${PL[@]:0:8}")
 OMP_PLACES="$(printf '{%s},' "${PL[@]}")"
-export OMP_PLACES="${OMP_PLACES%,}" OMP_PROC_BIND=close
+PLACES="${OMP_PLACES%,}"; unset OMP_PLACES   # set only for the C++ stage below (PyTorch would oversubscribe them)
 THREADS="$(for t in 1 2 4 8; do [ "$t" -le "${#PL[@]}" ] && echo "$t"; done | paste -sd, -)"
-export THREADS
-echo "OMP_PLACES=$OMP_PLACES  threads $THREADS"
+export THREADS REPS="${REPS:-15}" MIN_TIME="${MIN_TIME:-0.5}"
+echo "OMP_PLACES=$PLACES  threads $THREADS  repetitions $REPS x ${MIN_TIME}s"
 
 say "5/6 run (reference, real weights, kernels, timings)"
 CPU="$(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //; s/([^)]*)//g; s/ CPU//; s/Intel //; s/Core //; s/@.*//; s/  */ /g; s/^ //; s/ $//; s/ /-/g')"
@@ -84,7 +89,8 @@ if [ ! -d "$LLAMA_CPP_DIR/ggml" ]; then
   git -C "$LLAMA_CPP_DIR" fetch -q --depth 1 origin "$LLAMA_COMMIT"
   git -C "$LLAMA_CPP_DIR" checkout -q FETCH_HEAD
 fi
-bash bonus_mamba3/run_bonus.sh ref real cpu
+bash bonus_mamba3/run_bonus.sh ref real
+OMP_PLACES="$PLACES" OMP_PROC_BIND=close bash bonus_mamba3/run_bonus.sh cpu
 OUT="bonus_mamba3/results/$MACHINE"
 ( cd bonus_mamba3/traces && find . -name '*.npy' -path './m*' | sort | xargs sha256sum | sha256sum ) > "$OUT/traces_sha256.txt"
 

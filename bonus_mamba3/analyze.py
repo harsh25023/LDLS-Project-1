@@ -21,7 +21,9 @@ import pandas as pd  # noqa: E402
 NAMES = {"m2": "Mamba-2", "siso": "Mamba-3 SISO", "mimo2": "Mamba-3 MIMO R=2", "mimo4": "Mamba-3 MIMO R=4"}
 COLORS = {"m2": "#555555", "siso": "#0072B2", "mimo2": "#56B4E9", "mimo4": "#D55E00"}   # Okabe-Ito
 MODEL_SHAPES = {"core-24L": "mamba3-mimo-1.5b shape: 24 layers x 2 MiB = 48 MiB of state",
-                "core-24L-d1024": "mamba3-mimo-444m shape: 24 layers x 1 MiB = 24 MiB of state"}
+                "core-24L-d1024": "mamba3-mimo-444m shape: 24 layers x 1 MiB = 24 MiB of state",
+                "token-d1024": "Whole token, 444M model shape: 24 x (mixer + gated MLP 1792) + tied head, bf16",
+                "token-d2048": "Whole token, 1.5B model shape: 24 x (mixer + gated MLP 3824) + tied head, bf16"}
 MODES = {"core-cache": "State update, 1 layer\n(state cache-resident)",
          "core-dram": "State update, cycling layers\n(states in DRAM, as in decode)",
          "layer": "Whole layer step\n(+ bf16 in/out projections)", **MODEL_SHAPES}
@@ -35,7 +37,7 @@ def load(out: Path):
     df = pd.concat(frames, ignore_index=True)
     df["us"] = df["ns_per_step"] / 1e3
     # model-shaped runs (core-<N>L) at another d_model get their own mode key
-    df["mode"] = [m if d == 2048 else f"{m}-d{d}" for m, d in zip(df["mode"], df["d_model"])]
+    df["mode"] = [m if (d == 2048 or m.startswith("token")) else f"{m}-d{d}" for m, d in zip(df["mode"], df["d_model"])]
     peaks = {}
     for f in sorted(out.glob("bench_*_fma_peak_*.csv")):
         p = pd.read_csv(f)
@@ -142,9 +144,26 @@ def main():
         for k, d in sorted(peaks.items()):
             L.append(f"| {k} | " + " | ".join(f"{d.get(T, float('nan')):.0f}" for T in Ts) + " |")
         L.append("")
+    ss_path = out / "ggml_ssm_scan_cmp.csv"
+    ss_rows = []
+    if ss_path.exists():
+        ss = pd.read_csv(ss_path)
+        L += ["## Our Mamba-2 step vs llama.cpp's Mamba-2 operator (ggml SSM_SCAN), one decode token, 64 x 64 x 128", "",
+              "| state | threads | ggml SSM_SCAN µs/layer | ours µs/layer | ggml / ours (median, range) |",
+              "|---|---:|---:|---:|---:|"]
+        for (mode, T), sub in ss.groupby(["mode", "threads"]):
+            a_ = sub[sub.impl == "ggml"].set_index("rep")["us_per_layer"]
+            b_ = sub[sub.impl == "ours"].set_index("rep")["us_per_layer"]
+            r = (a_ / b_).dropna()
+            ss_rows.append(dict(mode=mode, threads=int(T), ggml_us=float(a_.median()), ours_us=float(b_.median()),
+                                ratio=[float(r.median()), float(r.min()), float(r.max())]))
+            L.append(f"| {'cache-resident (1 layer)' if mode == 'core-cache' else 'DRAM (' + str(int(sub.layers.iloc[0])) + ' layers)'} "
+                     f"| {T} | {a_.median():.1f} | {b_.median():.1f} | x{r.median():.2f} ({r.min():.2f}-{r.max():.2f}) |")
+        L += ["", "SSM_SCAN writes the new state to its output tensor (llama.cpp then copies it back to the cache with a "
+              "separate op, not timed); our kernel updates the state in place.", ""]
     tests = []
     for log in ("crosscheck.log", "official_module_cpu.log", "real_official_module_cpu.log", "test_step.log",
-                "ggml_op_test.log"):
+                "ggml_op_test.log", "ggml_ssm_scan_cmp.log"):
         p = out / log
         if p.exists():
             tests += [ln.strip() for ln in p.read_text().splitlines() if ln.startswith(("RESULT", "crosscheck"))]
@@ -176,11 +195,13 @@ def main():
             for v in ("m2", "siso", "mimo4"):
                 nums[key][f"{v}:pf0/{v}"] = rat(mode, T, f"{v}:pf0", f"{v}:base")
             nums[key]["mimo4:unpacked/mimo4"] = rat(mode, T, "mimo4:unpacked", "mimo4:base")
+    nums["ggml_ssm_scan_vs_ours"] = ss_rows
     (out / "numbers.json").write_text(json.dumps(nums, indent=1))
 
     # ---- figures
     modes = [m for m in ["core-cache", "core-dram", "layer"] if m in set(g["mode"])]
-    fig, axs = plt.subplots(1, len(modes), figsize=(7.0, 2.4))
+    fig, axs = plt.subplots(1, len(modes), figsize=(7.0, 2.4), squeeze=False)
+    axs = axs[0]
     for ax, mode in zip(axs, modes):
         for cfg in ["m2", "siso", "mimo2", "mimo4"]:
             s = g[(g["mode"] == mode) & (g.config == cfg)].sort_values("threads")
@@ -202,15 +223,17 @@ def main():
     fig.savefig(out / "fig_time_per_step.png")
     plt.close(fig)
 
-    fig = plt.figure(figsize=(3.5, 3.4))
-    ax = fig.add_axes([0.15, 0.40, 0.82, 0.52])
+    fig = plt.figure(figsize=(3.5, 3.8))
+    ax = fig.add_axes([0.15, 0.45, 0.82, 0.48])
     Ldram = int(g[g["mode"] == "core-dram"].layers.max()) if (g["mode"] == "core-dram").any() else 0
-    mk = {"core-cache": "s", "core-dram": "o", "layer": "^", "core-24L": "D", "core-24L-d1024": "v"}
+    mk = {"core-cache": "s", "core-dram": "o", "layer": "^", "core-24L": "D", "core-24L-d1024": "v", "token-d1024": "*",
+          "token-d2048": "P"}
     mc = {"core-cache": "#E69F00", "core-dram": "#0072B2", "layer": "#009E73", "core-24L": "#CC79A7",
-          "core-24L-d1024": "#56B4E9"}
+          "core-24L-d1024": "#56B4E9", "token-d1024": "#000000", "token-d2048": "#D55E00"}
     short = {"core-cache": "state update, 1 layer (cache-resident)",
              "core-dram": f"state update, {Ldram} layers (DRAM-resident)", "layer": "whole layer step (bf16 projections)",
-             "core-24L": "state update, 1.5B shape (24 x 2 MiB)", "core-24L-d1024": "state update, 444M shape (24 x 1 MiB)"}
+             "core-24L": "state update, 1.5B shape (24 x 2 MiB)", "core-24L-d1024": "state update, 444M shape (24 x 1 MiB)",
+             "token-d1024": "whole token, 444M model shape", "token-d2048": "whole token, 1.5B model shape"}
     for mode in modes + [m for m in MODEL_SHAPES if m in set(g["mode"])]:
         s = rt[(rt["mode"] == mode) & (rt.num == "mimo4:base") & (rt.den == "siso:base")].sort_values("threads")
         ax.errorbar(s.threads, s.ratio_median, yerr=[s.ratio_median - s.ratio_min, s.ratio_max - s.ratio_median],
@@ -224,7 +247,7 @@ def main():
     ax.set_ylim(bottom=0.8)
     if fr:
         ax.set_title(f"MIMO does {fr:.1f}x the state-update FLOPs of SISO", loc="left")
-    lax = fig.add_axes([0.0, 0.0, 1.0, 0.25])
+    lax = fig.add_axes([0.0, 0.0, 1.0, 0.30])
     lax.axis("off")
     lax.legend(*ax.get_legend_handles_labels(), frameon=False, fontsize=7, loc="center", ncol=1)
     fig.savefig(out / "fig_mimo_ratio.png")   # median of the per-repetition ratios; bars: min-max

@@ -2,7 +2,7 @@
 # Build the bonus kernels and tools.   kernels/build.sh [path/to/llama.cpp]
 #   test_step / bench_step       : -march=native (AVX2+FMA on the laptop; AVX-512 where available)
 #   test_step_avx2 / bench_avx2  : -march=haswell, the laptop code path, also on AVX-512 machines (x86-64 only)
-#   ggml_op_test                 : needs a llama.cpp checkout with ggml built (scripts/00_build_llamacpp.py,
+#   ggml_op_test, ggml_ssm_scan_cmp : need a llama.cpp checkout with ggml built (scripts/00_build_llamacpp.py,
 #                                  or the cmake line in run_bonus.sh); skipped if not found
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -26,6 +26,8 @@ if [ -d "$LLAMA/ggml/include" ] && [ -n "$BIN" ]; then
   set -x
   $CXX $FLAGS $ARCH ggml_op_test.cpp -I"$LLAMA/ggml/include" -L"$BIN" -lggml -lggml-base -lggml-cpu \
       -Wl,-rpath,"$BIN" -o build/ggml_op_test
+  $CXX $FLAGS $ARCH ggml_ssm_scan_cmp.cpp -I"$LLAMA/ggml/include" -L"$BIN" -lggml -lggml-base -lggml-cpu \
+      -Wl,-rpath,"$BIN" -o build/ggml_ssm_scan_cmp
 else
   echo "!! ggml not found under $LLAMA: skipped ggml_op_test"
 fi
