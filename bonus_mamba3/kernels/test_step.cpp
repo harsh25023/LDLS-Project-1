@@ -140,6 +140,11 @@ int main(int argc, char ** argv) {
     auto cfg = load_json_flat(dir + "/config.json");
     const bool m3 = cfg.at("kind") == "mamba3";
     std::string label = m3 ? (cfg.at("mimo") == "true" ? "mamba3-mimo R=" + cfg.at("R") : "mamba3-siso") : "mamba2";
+    {   // trace folder name first, so random- and real-weight traces are told apart in the log
+        std::string d = dir;
+        while (!d.empty() && d.back() == '/') d.pop_back();
+        label = d.substr(d.find_last_of('/') + 1) + " " + label;
+    }
     Result rs = m3 ? run_m3<ScalarV>(dir, cfg) : run_m2<ScalarV>(dir, cfg);
     Result rv = m3 ? run_m3<NativeV>(dir, cfg) : run_m2<NativeV>(dir, cfg);
     Result ru;
@@ -152,7 +157,7 @@ int main(int argc, char ** argv) {
         bool pass = pr->worst_step <= tol && pr->worst_inner <= tol;
         for (auto & kv : pr->state_err) pass = pass && kv.second <= state_tol;
         ok = ok && pass;
-        std::printf("RESULT %-18s impl=%-14s steps=%zu threads=%d  worst step rel.err=%.2e (t=%d)  mean=%.2e  mixer-y=%.2e  ",
+        std::printf("RESULT %-28s impl=%-14s steps=%zu threads=%d  worst step rel.err=%.2e (t=%d)  mean=%.2e  mixer-y=%.2e  ",
                     label.c_str(), impl, pr->per_step.size(), num_threads(), pr->worst_step, pr->worst_t, pr->mean_step,
                     pr->worst_inner);
         for (auto & kv : pr->state_err) std::printf("state[%s]=%.2e  ", kv.first.c_str(), kv.second);

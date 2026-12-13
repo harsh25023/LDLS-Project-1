@@ -130,9 +130,12 @@ int main(int argc, char ** argv) {
         worst_direct = std::max(worst_direct, numd / dend);
     }
     const bool ok = worst_ref <= 1e-5;   // same per-step tolerance as test_step
-    std::printf("RESULT ggml-graph %s R=%d threads=%d steps=%d: max rel.err vs official float64 trace %.2e, vs direct C++ step %.2e"
+    std::string tname = dir;
+    while (!tname.empty() && tname.back() == '/') tname.pop_back();
+    tname = tname.substr(tname.find_last_of('/') + 1);
+    std::printf("RESULT ggml-graph [%s] %s R=%d threads=%d steps=%d: max rel.err vs official float64 trace %.2e, vs direct C++ step %.2e"
                 "  %s   time/step: ggml graph %.3f ms, direct %.3f ms\n",
-                c.mimo ? "mamba3-mimo" : "mamba3-siso", c.R, nthreads, T, worst_ref, worst_direct, ok ? "PASS" : "FAIL",
+                tname.c_str(), c.mimo ? "mamba3-mimo" : "mamba3-siso", c.R, nthreads, T, worst_ref, worst_direct, ok ? "PASS" : "FAIL",
                 t_graph * 1e3 / T, t_direct * 1e3 / T);
     ggml_free(ctx);
     return ok ? 0 : 1;
