@@ -1,0 +1,18 @@
+machine: laptop-i7-14700HX-wsl2
+Linux vedika 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 GNU/Linux
+model name	: Intel(R) Core(TM) i7-14700HX
+28
+     28 avx2
+     28 avx_vnni
+     28 fma
+Model name:                           Intel(R) Core(TM) i7-14700HX
+Thread(s) per core:                   2
+Core(s) per socket:                   14
+L1d cache:                            672 KiB (14 instances)
+L1i cache:                            448 KiB (14 instances)
+L2 cache:                             28 MiB (14 instances)
+L3 cache:                             33 MiB (1 instance)
+               total        used        free      shared  buff/cache   available
+Mem:            7791         635        4709           3        2641        7155
+g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+THREADS=1,2,4,8 OMP_PLACES={0},{2},{4},{6},{8},{10},{12},{14} OMP_PROC_BIND=close

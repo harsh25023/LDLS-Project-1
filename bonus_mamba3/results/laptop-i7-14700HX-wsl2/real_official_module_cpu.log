@@ -1,0 +1,5 @@
+note: official module code from state-spaces/mamba e9594ce1c7; GPU kernels -> the authors' PyTorch references
+RESULT official Mamba3.step MIMO R=4 [CPU, f64 states] steps=1000: worst step rel.diff vs float64 trace 0.0e+00 (t=0), final ssm state 0.0e+00  tol 1e-10  PASS  (88.7 ms/step in PyTorch)
+RESULT official Mamba3.step MIMO R=4 [CPU, as shipped] steps=1000: worst step rel.diff vs float64 trace 1.5e-05 (t=913), final ssm state 3.2e-04  (yardstick for float32 kernels)  (88.7 ms/step in PyTorch)
+RESULT official Mamba3.step SISO [CPU, f64 states] steps=1000: worst step rel.diff vs float64 trace 0.0e+00 (t=0), final ssm state 0.0e+00  tol 1e-10  PASS  (73.1 ms/step in PyTorch)
+RESULT official Mamba3.step SISO [CPU, as shipped] steps=1000: worst step rel.diff vs float64 trace 6.4e-06 (t=707), final ssm state 5.4e-04  (yardstick for float32 kernels)  (72.7 ms/step in PyTorch)

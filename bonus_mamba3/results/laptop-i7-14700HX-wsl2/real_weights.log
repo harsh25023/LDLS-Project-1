@@ -1,0 +1,6 @@
+Fetching 2 files:   0%|          | 0/2 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 2 files:  50%|█████     | 1/2 [00:00<00:00,  1.24it/s]Fetching 2 files: 100%|██████████| 2/2 [06:59<00:00, 246.52s/it]Fetching 2 files: 100%|██████████| 2/2 [06:59<00:00, 209.66s/it]
+trace real_mimo444m: mamba3 R=4 d_model=1024 H=32 P=64 N=128 steps=1000  |y| max 8.562
+Fetching 2 files:   0%|          | 0/2 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 2 files:  50%|█████     | 1/2 [00:00<00:00,  1.74it/s]Fetching 2 files: 100%|██████████| 2/2 [03:36<00:00, 127.42s/it]Fetching 2 files: 100%|██████████| 2/2 [03:36<00:00, 108.39s/it]
+trace real_siso187m: mamba3 R=1 d_model=768 H=24 P=64 N=128 steps=1000  |y| max 82.066
