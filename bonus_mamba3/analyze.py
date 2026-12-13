@@ -163,10 +163,11 @@ def main():
               "separate op, not timed); our kernel updates the state in place.", ""]
     tests = []
     for log in ("crosscheck.log", "official_module_cpu.log", "real_official_module_cpu.log", "test_step.log",
-                "ggml_op_test.log", "ggml_ssm_scan_cmp.log"):
+                "test_step_negative.log", "ggml_op_test.log", "ggml_ssm_scan_cmp.log"):
         p = out / log
-        if p.exists():
-            tests += [ln.strip() for ln in p.read_text().splitlines() if ln.startswith(("RESULT", "crosscheck"))]
+        if p.exists():   # NEGATIVE: one NaN weight must make every check FAIL
+            tests += [ln.strip() for ln in p.read_text().splitlines() if ln.startswith(("RESULT", "crosscheck", "NEGATIVE"))
+                      and not (log == "test_step_negative.log" and ln.startswith("RESULT"))]
     if tests:
         L += ["## Correctness", "", "```"] + tests + ["```", ""]
     (out / "summary.md").write_text("\n".join(L))

@@ -118,16 +118,9 @@ int main(int argc, char ** argv) {
         m3_layer_step<NativeV>(D.c, D.w, D.st, D.sc, uu.data(), yd.data(), false);
         t_direct += now_s() - t0;
         const float * yo = (const float *) out->data;
-        double num = 0, den = 0, numd = 0, dend = 0;
-        for (int i = 0; i < c.d_model; i++) {
-            const double r = Y.data[(size_t) t * c.d_model + i];
-            num = std::max(num, std::fabs(yo[i] - r));
-            den = std::max(den, std::fabs(r));
-            numd = std::max(numd, (double) std::fabs(yo[i] - yd[i]));
-            dend = std::max(dend, (double) std::fabs(yd[i]));
-        }
-        worst_ref = std::max(worst_ref, num / den);
-        worst_direct = std::max(worst_direct, numd / dend);
+        // NaN-aware (ssm.h): a NaN or infinity anywhere gives an infinite error, which fails
+        worst_ref = std::max(worst_ref, rel_max_err(yo, Y.data.data() + (size_t) t * c.d_model, (size_t) c.d_model));
+        worst_direct = std::max(worst_direct, rel_max_err(yo, yd.data(), (size_t) c.d_model));
     }
     const bool ok = worst_ref <= 1e-5;   // same per-step tolerance as test_step
     std::string tname = dir;

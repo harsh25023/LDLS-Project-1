@@ -92,7 +92,8 @@ mattered (ablations on the DRAM-resident update):
 (iii)~a vectorised SiLU/output epilogue instead of 16{,}384 scalar \texttt{expf} per step.
 \textbf{Test.} 1{,}000 steps against the float64 traces ($d_\text{model}{=}512$ with random weights; the real layers at
 their own size). For every step we require $\max|y-y^\text{ref}|/\max|y^\text{ref}|\le10^{-5}$, for both the layer output
-and the mixer output, and $10^{-4}$ for the final states. Table~\ref{tab:err}: everything passes, with a margin of at
+and the mixer output, and $10^{-4}$ for the final states; a NaN or infinity counts as an infinite error (a negative
+test: one NaN weight fails every check). Table~\ref{tab:err}: everything passes, with a margin of at
 least 3.6$\times$ on the outputs and 2.8$\times$ on the states. With real weights the shipped module drifts further
 ($1.5\times10^{-5}$), likely from its unwrapped float32 angle; we keep the angle modulo $2\pi$.
 
@@ -158,7 +159,6 @@ layer's state streams from DRAM (132\,MiB; 109 against 104\,$\mu$s). The order i
 ($\times$1.03--1.06): about what MIMO's 3--5\,\% of extra weights cost to read.
 
 \textbf{Limitations.} Cache-resident steps last 7--40\,$\mu$s, so their 8-thread WSL2 ranges stay wide; a 4-vCPU VM run
-gives the same medians. Speed used random weights; the state is fp32 as in the official kernel (bf16 would double the
-arithmetic intensity).
+gives the same medians. Speed used random weights; the state is fp32, as in the official kernel.
 
 \end{document}

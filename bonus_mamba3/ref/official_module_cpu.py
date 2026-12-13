@@ -172,14 +172,14 @@ def main():
                 y = step(torch.from_numpy(U[t:t + 1]).to(dt)).numpy()[0]
                 errs.append(rel(y, Y[t]))
             es = rel(states[1].double().numpy()[0], np.load(tdir / "state_ssm.npy"))
-            if kind == "f64 states":
-                ok = max(errs) <= a.tol and es <= a.tol
+            if kind == "f64 states":   # np.max keeps NaN (builtin max may skip it); NaN <= tol is False
+                ok = bool(np.max(errs) <= a.tol and es <= a.tol)
                 ok_all &= ok
                 verdict = f"tol {a.tol:.0e}  {'PASS' if ok else 'FAIL'}"
             else:
                 verdict = "(yardstick for float32 kernels)"
             print(f"RESULT official {label} [CPU, {kind}] steps={U.shape[0]}: worst step rel.diff vs float64 trace "
-                  f"{max(errs):.1e} (t={int(np.argmax(errs))}), final ssm state {es:.1e}  {verdict}  "
+                  f"{np.max(errs):.1e} (t={int(np.argmax(errs))}), final ssm state {es:.1e}  {verdict}  "
                   f"({(time.time() - t0) / U.shape[0] * 1e3:.1f} ms/step in PyTorch)")
     sys.exit(0 if ok_all else 1)
 

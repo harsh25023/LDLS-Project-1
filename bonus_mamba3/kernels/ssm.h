@@ -32,6 +32,27 @@ static constexpr float TWO_PI_F = 6.28318530717958647692f;
 static inline double now_s() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
+// Relative max error  max_i |a_i - r_i| / max_i |r_i|  for the correctness checks. Any NaN or infinity in either
+// input gives +infinity, so a non-finite output always fails a "<= tol" test: a plain std::max(m, NaN) returns m and
+// would silently skip the invalid value.
+template <typename A, typename B>
+static inline double rel_max_err(const A * a, const B * r, size_t n) {
+    double num = 0, den = 0;
+    for (size_t i = 0; i < n; i++) {
+        const double x = (double) a[i], y = (double) r[i];
+        if (!std::isfinite(x) || !std::isfinite(y)) return INFINITY;
+        num = std::max(num, std::fabs(x - y));
+        den = std::max(den, std::fabs(y));
+    }
+    return num / std::max(den, 1e-30);
+}
+template <typename A>
+static inline size_t count_nonfinite(const A * a, size_t n) {
+    size_t k = 0;
+    for (size_t i = 0; i < n; i++) k += !std::isfinite((double) a[i]);
+    return k;
+}
+
 static inline float softplus_f(float x) { return x > 20.0f ? x : std::log1p(std::exp(x)); }  // = F.softplus
 static inline float sigmoid_f(float x) { return 1.0f / (1.0f + std::exp(-x)); }
 static inline float silu_f(float x) { return x * sigmoid_f(x); }

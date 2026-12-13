@@ -112,7 +112,10 @@ the mixer output (before `out_proj`).
 | C++ AVX2 | 1.0e-6 / 6.9e-7 / 6.1e-7 | 9.4e-7 / 8.9e-7 |
 | ggml graph | 4.9e-7 / 4.6e-7 / - | 7.8e-7 / 5.2e-7 |
 
-All pass (tolerance 1e-5 per step; 1e-4 for the final states, which are within 3.6e-5). With the real weights,
+All pass (tolerance 1e-5 per step; 1e-4 for the final states, which are within 3.6e-5). A NaN or infinity in any
+output or final state counts as an infinite error, and the run lists how many there were. A negative test checks
+this: with one NaN put into `in_proj` or `out_proj` (`test_step --poison`), every check must FAIL, for SISO, MIMO and
+Mamba-2, scalar and AVX2 (`test_step_negative.log`); `run_bonus.sh` stops if one does not. With the real weights,
 the official module's own float32 state drifts further from float64 than our kernel does. The likely reason is the
 rotation angle: our kernel keeps it modulo 2π, while the module accumulates it unwrapped in float32.
 

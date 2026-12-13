@@ -97,6 +97,22 @@ if want c3; then
       OMP_NUM_THREADS="$TMAX" "$K/test_step_avx2" "$TR/$t" | grep -v 'impl=scalar' | tee -a "$OUT/test_step.log"
     fi
   done
+  # negative test: one NaN in a weight matrix must make every check FAIL (a NaN must never be skipped as "no error")
+  : > "$OUT/test_step_negative.log"
+  for t0 in mamba3_siso mamba3_mimo4 mamba2; do
+   [ -f "$TR/$t0/config.json" ] || continue
+   for bin in "$K/test_step" "$K/test_step_avx2"; do
+    [ -x "$bin" ] || continue
+    for w in out_proj in_proj; do
+      if OMP_NUM_THREADS="$TMAX" "$bin" "$TR/$t0" --poison "$w" > "$K/neg.out"; then st=0; else st=$?; fi
+      nf="$(grep -c ' FAIL ' "$K/neg.out" || true)"; np="$(grep -c ' PASS ' "$K/neg.out" || true)"
+      v="OK"; { [ "$st" = 1 ] && [ "$nf" -ge 2 ] && [ "$np" = 0 ]; } || v="BROKEN"
+      echo "NEGATIVE $(basename "$bin") trace=$t0 one NaN in $w: exit $st, $nf FAIL, $np PASS -> $v" | tee -a "$OUT/test_step_negative.log"
+      cat "$K/neg.out" >> "$OUT/test_step_negative.log"
+      [ "$v" = OK ] || { echo "ERROR: the correctness test did not catch a NaN weight"; exit 1; }
+    done
+   done
+  done
 fi
 if want c4; then
   echo "== C4. stretch: the step as ggml operators in a ggml graph"

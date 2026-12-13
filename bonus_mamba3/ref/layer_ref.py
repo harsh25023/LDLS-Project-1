@@ -202,8 +202,7 @@ def crosscheck(steps=64, d_model=256):
     y_ours = torch.stack(ys, dim=1)
     d_out = ((y_ours - y_ref).abs().amax(dim=(0, 2, 3)) / y_ref.abs().amax(dim=(0, 2, 3))).max().item()
     d_state = ((st["ssm"] - states_ref[1]).abs().max() / states_ref[1].abs().max()).item()
-    worst = max(d_out, d_state)
-    ok = worst < 1e-10
+    ok = d_out < 1e-10 and d_state < 1e-10   # each compared on its own: NaN fails (builtin max can skip a NaN)
     print(f"crosscheck SISO: our Mamba3.step port (rotary_ref + fused_ref_v2) vs official mamba3_siso_step_ref, "
           f"{steps} steps, float64: max rel. diff output {d_out:.1e}, final state {d_state:.1e} "
           f"-> {'PASS' if ok else 'FAIL'}")

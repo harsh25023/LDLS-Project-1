@@ -129,16 +129,9 @@ int main(int argc, char ** argv) {
         m2_core_step<NativeV>(o.c, o.w, o.st[0], o.sc[0]);
         const float * gy = (const float *) g.y[0]->data;   // y, then the final state
         const float * gs = gy + (size_t) P * H;
-        double e = 0, den = 0, es = 0, dens = 0;
-        for (int i = 0; i < o.c.d_inner; i++) {
-            e = std::max(e, (double) std::fabs(gy[i] - o.sc[0].y[i]));
-            den = std::max(den, (double) std::fabs(gy[i]));
-        }
-        for (size_t i = 0; i < o.st[0].ssm.size(); i++) {
-            es = std::max(es, (double) std::fabs(gs[i] - o.st[0].ssm[i]));
-            dens = std::max(dens, (double) std::fabs(gs[i]));
-        }
-        const double err = std::max(e / den, es / dens);
+        // NaN-aware (ssm.h): a NaN or infinity anywhere gives an infinite error, which fails
+        const double err = std::max(rel_max_err(o.sc[0].y.data(), gy, (size_t) o.c.d_inner),
+                                    rel_max_err(o.st[0].ssm.data(), gs, o.st[0].ssm.size()));
         std::printf("RESULT our Mamba-2 step vs ggml SSM_SCAN (one decode token, 64 x 64 x 128): max rel.err %.2e  %s\n", err,
                     err <= 1e-5 ? "PASS" : "FAIL");
         ggml_free(g.ctx);
