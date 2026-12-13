@@ -6,3 +6,4 @@
 + g++ -O3 -std=c++17 -Wall -Wno-unknown-pragmas -fopenmp -march=haswell bench_step.cpp -o build/bench_step_avx2
 + set +x
 + g++ -O3 -std=c++17 -Wall -Wno-unknown-pragmas -fopenmp -march=native ggml_op_test.cpp -I/home/vedikajain2004/p1-bonus/llama.cpp/ggml/include -L/home/vedikajain2004/p1-bonus/llama.cpp/build/bin -lggml -lggml-base -lggml-cpu -Wl,-rpath,/home/vedikajain2004/p1-bonus/llama.cpp/build/bin -o build/ggml_op_test
++ g++ -O3 -std=c++17 -Wall -Wno-unknown-pragmas -fopenmp -march=native ggml_ssm_scan_cmp.cpp -I/home/vedikajain2004/p1-bonus/llama.cpp/ggml/include -L/home/vedikajain2004/p1-bonus/llama.cpp/build/bin -lggml -lggml-base -lggml-cpu -Wl,-rpath,/home/vedikajain2004/p1-bonus/llama.cpp/build/bin -o build/ggml_ssm_scan_cmp

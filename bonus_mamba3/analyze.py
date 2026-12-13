@@ -223,17 +223,17 @@ def main():
     fig.savefig(out / "fig_time_per_step.png")
     plt.close(fig)
 
-    fig = plt.figure(figsize=(3.5, 3.8))
-    ax = fig.add_axes([0.15, 0.45, 0.82, 0.48])
+    fig = plt.figure(figsize=(3.5, 3.0))
+    ax = fig.add_axes([0.15, 0.37, 0.82, 0.55])
     Ldram = int(g[g["mode"] == "core-dram"].layers.max()) if (g["mode"] == "core-dram").any() else 0
     mk = {"core-cache": "s", "core-dram": "o", "layer": "^", "core-24L": "D", "core-24L-d1024": "v", "token-d1024": "*",
           "token-d2048": "P"}
     mc = {"core-cache": "#E69F00", "core-dram": "#0072B2", "layer": "#009E73", "core-24L": "#CC79A7",
           "core-24L-d1024": "#56B4E9", "token-d1024": "#000000", "token-d2048": "#D55E00"}
-    short = {"core-cache": "state update, 1 layer (cache-resident)",
-             "core-dram": f"state update, {Ldram} layers (DRAM-resident)", "layer": "whole layer step (bf16 projections)",
-             "core-24L": "state update, 1.5B shape (24 x 2 MiB)", "core-24L-d1024": "state update, 444M shape (24 x 1 MiB)",
-             "token-d1024": "whole token, 444M model shape", "token-d2048": "whole token, 1.5B model shape"}
+    short = {"core-cache": "update, 1 layer (cache)",
+             "core-dram": f"update, {Ldram} layers (DRAM)", "layer": "whole layer (bf16 proj.)",
+             "core-24L": "update, 1.5B shape (48 MiB)", "core-24L-d1024": "update, 444M shape (24 MiB)",
+             "token-d1024": "whole token, 444M shape", "token-d2048": "whole token, 1.5B shape"}
     for mode in modes + [m for m in MODEL_SHAPES if m in set(g["mode"])]:
         s = rt[(rt["mode"] == mode) & (rt.num == "mimo4:base") & (rt.den == "siso:base")].sort_values("threads")
         ax.errorbar(s.threads, s.ratio_median, yerr=[s.ratio_median - s.ratio_min, s.ratio_max - s.ratio_median],
@@ -247,9 +247,10 @@ def main():
     ax.set_ylim(bottom=0.8)
     if fr:
         ax.set_title(f"MIMO does {fr:.1f}x the state-update FLOPs of SISO", loc="left")
-    lax = fig.add_axes([0.0, 0.0, 1.0, 0.30])
+    lax = fig.add_axes([0.0, 0.0, 1.0, 0.24])
     lax.axis("off")
-    lax.legend(*ax.get_legend_handles_labels(), frameon=False, fontsize=7, loc="center", ncol=1)
+    lax.legend(*ax.get_legend_handles_labels(), frameon=False, fontsize=7, loc="center", ncol=2,
+               columnspacing=1.0, handlelength=1.6)
     fig.savefig(out / "fig_mimo_ratio.png")   # median of the per-repetition ratios; bars: min-max
     plt.close(fig)
 

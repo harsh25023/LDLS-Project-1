@@ -22,16 +22,17 @@ to C++ with scalar and AVX2 paths. We check it over 1{,}000 steps against the of
 and with layer 0 of the public 444M MIMO and 187M SISO checkpoints (worst per-step error $1.0\times10^{-6}$ for AVX2 and
 $2.8\times10^{-6}$ for scalar; stated tolerance $10^{-5}$). We then time it against Mamba-2 at the same state size (64
 heads $\times$ 64 $\times$ 128, 2\,MiB fp32 per layer) on a Core i7-14700HX in WSL2. MIMO does 3.6$\times$ the
-state-update FLOPs, but at 2.7\,FLOP/byte it is far below the ridge point (6.6 on 1 core, 28 on 8). With the states
-streaming from DRAM, as in decoding, MIMO costs $\times$1.05 at 8 threads, and a whole mixer layer $\times$1.09, mostly
-from MIMO's larger input projection. MIMO costs 2--3$\times$ only when the whole state fits in cache.
+state-update FLOPs, but at 2.7\,FLOP/byte it is far below the ridge point (6.7 on 1 core, 30 on 8). With the states
+streaming from DRAM, as in decoding, the MIMO update costs $\times$1.05 at 8 threads; a whole token of the public 444M and
+1.5B shapes costs $\times$1.03--1.06, about what MIMO's extra weights cost to read. The update costs 2--3$\times$ only when
+the whole state fits in cache.
 \end{abstract}
 
 \begin{table*}[t]
-\caption{$\mu$s per decode step of one layer (median of 5 round-robin repetitions) and MIMO-4/SISO time (median and min--max of
-the per-repetition ratios), WSL2, 1 and 8 threads on performance cores. State per layer: 64 heads $\times$ 64 $\times$ 128 fp32
-(2\,MiB), except the 444M shape (32 heads, 1\,MiB). FLOP/byte of the update: Mamba-2 0.62, SISO 0.84, MIMO-2 1.51, MIMO-4 2.74.
-The FMA-bound time of the MIMO-4 update is 78\,$\mu$s on 1 thread and 12\,$\mu$s on 8.}\label{tab:t}
+\caption{Time per decode step of one layer in $\mu$s (whole tokens in ms; median of 15 round-robin repetitions) and MIMO-4/SISO
+time (median and min--max of the per-repetition ratios), WSL2, 1 and 8 threads on performance cores. State per layer: 64 heads
+$\times$ 64 $\times$ 128 fp32 (2\,MiB), except the 444M shape (32 heads, 1\,MiB). FLOP/byte of the update: Mamba-2 0.62, SISO 0.84,
+MIMO-2 1.51, MIMO-4 2.74. The FMA-bound time of the MIMO-4 update is 77\,$\mu$s on 1 thread and 11\,$\mu$s on 8.}\label{tab:t}
 \centering\small\setlength{\tabcolsep}{3pt}
 \begin{tabular}{l rrrr l c rrrr l}
 \toprule
@@ -39,11 +40,13 @@ The FMA-bound time of the MIMO-4 update is 78\,$\mu$s on 1 thread and 12\,$\mu$s
 \cmidrule{2-6}\cmidrule{8-12}
 scenario & M-2 & SISO & MIMO2 & MIMO4 & MIMO4/SISO && M-2 & SISO & MIMO2 & MIMO4 & MIMO4/SISO\\
 \midrule
-state cache-resident, 1 layer & 40.4 & 49.9 & 71.8 & 127.4 & 2.60 (2.49--2.64) && 12.4 & 11.9 & 21.4 & 33.8 & 3.03 (2.04--3.62)\\
-states in DRAM, 66 layers & 142.8 & 152.0 & 158.5 & 178.3 & 1.15 (1.02--1.34) && 108.0 & 119.2 & 113.0 & 124.7 & 1.05 (1.00--1.14)\\
-1.5B shape, 24 layers $\times$ 2\,MiB & 106.3 & 113.6 & 118.7 & 162.9 & 1.43 (1.39--1.58) && 51.0 & 60.8 & 74.8 & 75.9 & 1.21 (0.93--1.39)\\
-444M shape, 24 layers $\times$ 1\,MiB & 31.4 & 34.1 & 43.9 & 68.5 & 1.98 (1.85--2.28) && 7.7 & 8.1 & 12.0 & 20.9 & 2.70 (1.35--3.11)\\
-whole layer (+ bf16 projections) & 2913 & 2583 & 2619 & 3028 & 1.18 (0.93--1.26) && 1299 & 1272 & 1322 & 1376 & 1.09 (0.90--1.18)\\
+state cache-resident, 1 layer & 36.4 & 44.5 & 64.9 & 117.2 & 2.63 (2.58--2.69) &  & 9.3 & 9.6 & 17.6 & 27.3 & 2.77 (1.65--4.13)\\
+states in DRAM, 66 layers & 137.1 & 140.2 & 144.1 & 164.5 & 1.18 (1.15--1.20) &  & 100.7 & 103.6 & 105.9 & 109.4 & 1.05 (1.00--1.11)\\
+1.5B shape, 24 layers $\times$ 2\,MiB & 99.7 & 106.1 & 114.4 & 147.5 & 1.38 (1.25--1.59) &  & 49.2 & 53.8 & 58.2 & 67.2 & 1.23 (1.09--1.42)\\
+444M shape, 24 layers $\times$ 1\,MiB & 27.3 & 30.0 & 38.0 & 62.8 & 2.09 (1.99--2.17) &  & 7.5 & 6.7 & 9.8 & 13.6 & 2.03 (1.51--3.15)\\
+whole layer (+ bf16 projections) & 2792 & 2633 & 2742 & 2978 & 1.09 (0.91--1.21) &  & 1203 & 1193 & 1230 & 1297 & 1.08 (1.01--1.17)\\
+whole token, 444M shape (ms) & 46.7 & 46.5 & -- & 48.1 & 1.05 (0.94--1.30) &  & 22.2 & 22.1 & -- & 23.4 & 1.06 (1.02--1.07)\\
+whole token, 1.5B shape (ms) & -- & 146.8 & -- & 153.0 & 1.04 (1.01--1.14) &  & -- & 75.3 & -- & 78.5 & 1.06 (0.99--1.09)\\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -82,8 +85,8 @@ State rows of $N{=}128$ floats are contiguous. The kernel vectorises along $N$ (
 of a head, splits heads over OpenMP threads, and has one source for scalar, AVX2, AVX-512 and NEON. Three choices
 mattered (ablations on the DRAM-resident update):
 (i)~MIMO's 12 operand streams ($B_r, B_{t-1,r}, C_r$) are 32\,KiB apart and alias in L1, so we pack them per head
-(without packing: $\times$1.19 slower on 1 thread, $\times$1.02--1.10 on 2--8 threads);
-(ii)~software prefetch 8 rows ahead (without it: $\times$1.03--1.23);
+(without packing: $\times$1.18 slower on 1 thread, $\times$1.02--1.09 on 2--8 threads);
+(ii)~software prefetch 8 rows ahead (without it: $\times$1.01--1.29);
 (iii)~a vectorised SiLU/output epilogue instead of 16{,}384 scalar \texttt{expf} per step.
 \textbf{Test.} 1{,}000 steps against the float64 traces ($d_\text{model}{=}512$ with random weights; the real layers at
 their own size). For every step we require $\max|y-y^\text{ref}|/\max|y^\text{ref}|\le10^{-5}$, for both the layer output
@@ -111,52 +114,50 @@ ggml graph & 4.9e-7 & 4.6e-7 & -- & 7.8e-7 & 5.2e-7\\
 \section{Setup and results}
 \textbf{Machine.} A Core i7-14700HX laptop (Project~1's laptop was an i7-13700HX) in WSL2 (Linux 6.6, GCC 15.2
 \texttt{-O3 -march=native}, AVX2+FMA), threads pinned one per core to CPUs 0, 2, \ldots, 14 as in Project~1. A register-only
-FMA test, run before and after every benchmark, gives 154--170\,GFLOP/s on 1 thread and 995--1142 on 8: 8 performance
-cores at about 4.2\,GHz. STREAM, with Project~1's source and size, gives triad 25.5/28.0/37.6/37.7\,GB/s at 1/2/4/8
-threads (Project~1's laptop: 22.9/25.0/32.8/33.3). The ridge point is therefore 6.6\,FLOP/byte on 1 core and 28 on 8.
-\textbf{Method.} All cases of one scenario are built first and timed round-robin in 5 repetitions of at least 0.25\,s;
+FMA test, run before and after every benchmark, gives 168--173\,GFLOP/s on 1 thread and 1014--1209 on 8: 8 performance
+cores at about 4.5\,GHz. STREAM, with Project~1's source and size, gives triad 25.5/28.4/37.6/38.4\,GB/s at 1/2/4/8
+threads (Project~1's laptop: 22.9/25.0/32.8/33.3). The ridge point is therefore 6.7\,FLOP/byte on 1 core and 30 on 8.
+\textbf{Method.} All cases of one scenario are built first and timed round-robin in 15 repetitions of at least 0.5\,s;
 ratios are taken within a repetition. The scenarios (Table~\ref{tab:t}): the update alone with one layer's state hot in
 cache; cycling 66 layers (132\,MiB, 4$\times$ the 33\,MiB L3), as when decoding a deep model; cycling exactly 24 layers of
-the 1.5B shape (48\,MiB) and of the 444M shape (24\,MiB, fits in L3); and the whole layer step with bf16
-\texttt{in\_proj}/\texttt{out\_proj} GEMVs.
+the 1.5B shape (48\,MiB) and of the 444M shape (24\,MiB, fits in L3); the whole layer step with bf16
+\texttt{in\_proj}/\texttt{out\_proj} GEMVs; and a whole token of each public shape (24 $\times$ (mixer + gated MLP) + tied
+head, bf16 weights as released).
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{fig_mimo_ratio.png}
-\caption{MIMO-4 time over SISO time vs.\ threads, WSL2 (median of 5 per-repetition ratios; bars: min--max). Near 1 when
-the state comes from DRAM or the projections dominate; 2--3 when the state is cache-resident.}\label{fig:ratio}
+\caption{MIMO-4 time over SISO time vs.\ threads, WSL2 (median of 15 per-repetition ratios; bars: min--max). Near 1 when
+the state comes from DRAM and for whole tokens; 2--3 when the state is cache-resident.}\label{fig:ratio}
 \end{figure}
 
-With the states in DRAM, all three steps are memory-bound: at 8 threads they move 37--39\,GB/s, at STREAM triad. MIMO-4
-runs at 107\,GFLOP/s there but needs only 12\,$\mu$s of FMA time against about 120\,$\mu$s of memory time, so the extra
-work hides behind memory. On one core the two times are closer (78 vs.\ 152\,$\mu$s) and the overlap is imperfect,
-giving $\times$1.15. The 1.5B shape sits in between: part of its 48\,MiB stays in L3, so memory time shrinks and MIMO
-shows more ($\times$1.08--1.43). With the state in L2/L3 the kernel is compute-bound. MIMO-4 reaches 104\,GFLOP/s on 1 core
-and 392 on 8, and takes 2.5--3.0$\times$ as long as SISO (the 444M shape, whose whole state fits in L3:
-$\times$2.0--2.7). The whole layer differs by 104\,$\mu$s at 8 threads. MIMO's \texttt{in\_proj} carries $B$ and $C$ for
-four ranks: +768 rows, or +3.1\,MB of bf16 weights, about 72\,$\mu$s at the layer's 44\,GB/s, so most of the layer-level
-cost is the input projection, not the update's compute. Mamba-2, with one multiply-add per element fewer than
-SISO, is 5--8\,\% faster from DRAM and 17--19\,\% faster in cache (1--4 threads).
+With the states in DRAM all three steps are memory-bound, moving 42--44\,GB/s at 8 threads. MIMO-4 needs only 11\,$\mu$s of FMA time, a tenth of its 109\,$\mu$s, so
+its extra work hides behind memory. On one core its FMA time (77\,$\mu$s) is half of SISO's 140\,$\mu$s and the overlap is
+imperfect: $\times$1.18. With the state in L2/L3 the kernel is compute-bound: MIMO-4 reaches 113\,GFLOP/s on 1 core
+(67\,\% of peak) and 485 on 8. Per layer, MIMO's \texttt{in\_proj} carries $B$ and $C$ for four ranks: +3.1\,MB of bf16
+weights, about 67\,$\mu$s at 47\,GB/s, most of the 103\,$\mu$s difference. Per token its extra weights add 4.8\,\% (444M)
+and 2.9\,\% (1.5B) to the bytes read. \textbf{Baseline.} llama.cpp's Mamba-2 operator (ggml \texttt{SSM\_SCAN}) agrees
+with our Mamba-2 step to $3.6\times10^{-7}$ but is 1.35--1.56$\times$ slower from DRAM (138 vs.\ 102\,$\mu$s at 8 threads),
+so MIMO is compared against a strong Mamba-2 step.
 
 \textbf{Stretch: ggml operator.} A ggml graph (llama.cpp \texttt{2bc46ba}): \texttt{mul\_mat} $\to$ custom ops
 (pre-processing; the update, split over ggml's threads; state commit) $\to$ \texttt{mul\_mat}. It matches the float64
-reference to $7.8\times10^{-7}$ and takes 42/56\,$\mu$s per step (SISO/MIMO, $d_\text{model}{=}512$, 8 threads) vs.\ 25/40
+reference to $7.8\times10^{-7}$ and takes 36/81\,$\mu$s per step (SISO/MIMO, $d_\text{model}{=}512$, 8 threads) vs.\ 26/30
 for the direct step.
 
 \section{Answer}
-\textbf{On this CPU, MIMO's extra compute comes at little cost in real decoding. It slows the step only when the state
-is cache-resident.} At equal state size, rank-4 MIMO does 3.6$\times$ the state-update FLOPs of SISO, yet its arithmetic
-intensity (2.74\,FLOP/byte) stays well below the laptop's ridge point (6.6 on 1 core, 28 on 8). When every layer's state
-streams from DRAM (66 layers, 132\,MiB), a MIMO step takes 125\,$\mu$s per layer against 119 for SISO and 108 for Mamba-2
-at 8 threads ($\times$1.05), and 178 against 152\,$\mu$s on one core ($\times$1.15). For the public 1.5B MIMO shape (48\,MiB
-of state) it is $\times$1.08--1.43. Measured over a whole mixer layer with its bf16 projections, MIMO costs
-$\times$1.03--1.18 ($\times$1.09 at 8 threads), mostly from its larger \texttt{in\_proj}. Only when the whole state fits
-in cache does the update become compute-bound: MIMO then costs $\times$2.0--2.7 for the 444M shape (24\,MiB, inside the
-33\,MiB L3; 20.9 vs.\ 8.1\,$\mu$s at 8 threads) and $\times$2.5--3.0 for a single hot layer.
+\textbf{On this CPU, MIMO's extra compute comes at little cost in real decoding; it slows the state update only when
+the state is cache-resident.} At equal state size, rank-4 MIMO does 3.6$\times$ the state-update FLOPs of SISO, yet its
+arithmetic intensity (2.74\,FLOP/byte) stays well below the laptop's ridge point (6.7 on 1 core, 30 on 8). When every
+layer's state streams from DRAM, a MIMO update takes 109\,$\mu$s per layer against 104 for SISO and
+101 for Mamba-2 at 8 threads ($\times$1.05), and 164 against 140\,$\mu$s on one core ($\times$1.18). A whole token of the
+public 444M shape takes 23.4\,ms against 22.1\,ms for SISO and 22.2\,ms for Mamba-2 ($\times$1.05--1.06), and of the 1.5B
+shape 78.5 against 75.3\,ms ($\times$1.03--1.06): about what MIMO's 3--5\,\% of extra weights cost to read. Only when the
+whole state fits in cache does the update become compute-bound: MIMO then costs $\times$2.0--2.2 for the 444M shape
+(24\,MiB, inside the 33\,MiB L3) and $\times$2.5--2.8 for one hot layer.
 
-\textbf{Limitations.} WSL2 timings at 8 threads are noisy (Table~\ref{tab:t}); a quieter 4-vCPU VM run on the same
-laptop gives the same medians ($\times$1.05 from DRAM, $\times$2.6--2.8 in cache, $\times$1.07 per layer). Speed used
-random weights; the state is fp32 as in the official kernel (bf16 would double the arithmetic intensity and make MIMO
-costlier). Code and raw data: \url{https://github.com/harsh25023/LDLS-Project-1/tree/main/bonus_mamba3}.
+\textbf{Limitations.} Cache-resident steps last 7--40\,$\mu$s, so their 8-thread WSL2 ranges stay wide; a 4-vCPU VM run
+gives the same medians. Speed used random weights; the state is fp32 as in the official kernel (bf16 would double the
+arithmetic intensity). Code and raw data: \url{https://github.com/harsh25023/LDLS-Project-1/tree/main/bonus_mamba3}.
 
 \end{document}

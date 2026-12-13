@@ -44,16 +44,20 @@ fig = plt.figure(figsize=(5.4, 2.9))
 ax = fig.add_axes([0.12, 0.21, 0.42, 0.72])
 series = [("core-cache", "1 layer in cache", "#E69F00", "s"), ("core-24L-d1024", "444M shape (24 MiB)", "#56B4E9", "v"),
           ("core-24L", "1.5B shape (48 MiB)", "#CC79A7", "D"), ("core-dram", f"{L} layers (132 MiB)", "#0072B2", "o"),
-          ("layer", "whole layer", "#009E73", "^")]
+          ("layer", "whole layer", "#009E73", "^"), ("token-d1024", "whole token, 444M", "#000000", "*"),
+          ("token-d2048", "whole token, 1.5B", "#D55E00", "P")]
 for mode, lab, col, mk in series:
     s = rt[(rt["mode"] == mode) & (rt.num == "mimo4:base") & (rt.den == "siso:base")].sort_values("threads")
+    if s.empty:
+        continue
     ax.plot(s.threads, s.ratio_median, marker=mk, ms=5, lw=1.8, color=col, label=lab)
 ax.axhline(1.0, color="#000000", lw=0.7, ls=":")
 ax.set_xticks(sorted(g.threads.unique()))
 ax.set_xlabel("threads")
 ax.set_ylabel("MIMO-4 time / SISO time")
 ax.set_ylim(0.8, max(3.0, rt[(rt.num == "mimo4:base") & (rt.den == "siso:base")].ratio_median.max() * 1.05))
-fig.legend(*ax.get_legend_handles_labels(), loc="center left", bbox_to_anchor=(0.56, 0.55), frameon=False)
+fig.legend(*ax.get_legend_handles_labels(), loc="center left", bbox_to_anchor=(0.56, 0.57), frameon=False,
+           labelspacing=0.35)
 fig.savefig(out / "slide_mimo_ratio.png")
 plt.close(fig)
 print("wrote slide_time_per_step.png, slide_mimo_ratio.png")

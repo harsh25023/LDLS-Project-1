@@ -13,6 +13,6 @@ L1i cache:                            448 KiB (14 instances)
 L2 cache:                             28 MiB (14 instances)
 L3 cache:                             33 MiB (1 instance)
                total        used        free      shared  buff/cache   available
-Mem:            7791         635        4709           3        2641        7155
+Mem:            7791         612        5256           3        2086        7178
 g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
 THREADS=1,2,4,8 OMP_PLACES={0},{2},{4},{6},{8},{10},{12},{14} OMP_PROC_BIND=close
