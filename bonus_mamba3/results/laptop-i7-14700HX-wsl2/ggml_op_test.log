@@ -1,4 +1,4 @@
-RESULT ggml-graph [mamba3_mimo4] mamba3-mimo R=4 threads=8 steps=1000: max rel.err vs official float64 trace 4.57e-07, vs direct C++ step 4.01e-07  PASS   time/step: ggml graph 0.081 ms, direct 0.030 ms
-RESULT ggml-graph [mamba3_siso] mamba3-siso R=1 threads=8 steps=1000: max rel.err vs official float64 trace 4.87e-07, vs direct C++ step 4.19e-07  PASS   time/step: ggml graph 0.036 ms, direct 0.026 ms
-RESULT ggml-graph [real_mimo444m] mamba3-mimo R=4 threads=8 steps=1000: max rel.err vs official float64 trace 5.23e-07, vs direct C++ step 5.85e-07  PASS   time/step: ggml graph 0.496 ms, direct 0.515 ms
-RESULT ggml-graph [real_siso187m] mamba3-siso R=1 threads=8 steps=1000: max rel.err vs official float64 trace 7.76e-07, vs direct C++ step 4.25e-07  PASS   time/step: ggml graph 0.083 ms, direct 0.068 ms
+RESULT ggml-graph [mamba3_mimo4] mamba3-mimo R=4 threads=8 steps=1000: max rel.err vs official float64 trace 4.57e-07, vs direct C++ step 4.01e-07  PASS   time/step: ggml graph 0.060 ms, direct 0.043 ms
+RESULT ggml-graph [mamba3_siso] mamba3-siso R=1 threads=8 steps=1000: max rel.err vs official float64 trace 4.87e-07, vs direct C++ step 4.19e-07  PASS   time/step: ggml graph 0.038 ms, direct 0.027 ms
+RESULT ggml-graph [real_mimo444m] mamba3-mimo R=4 threads=8 steps=1000: max rel.err vs official float64 trace 5.23e-07, vs direct C++ step 5.85e-07  PASS   time/step: ggml graph 0.434 ms, direct 0.437 ms
+RESULT ggml-graph [real_siso187m] mamba3-siso R=1 threads=8 steps=1000: max rel.err vs official float64 trace 7.76e-07, vs direct C++ step 4.25e-07  PASS   time/step: ggml graph 0.070 ms, direct 0.054 ms
